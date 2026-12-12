@@ -78,14 +78,6 @@ TOPICS["/HOTVision/heartbeat/throttled"] = "boolean"
 TOPICS["/HOTVision/events/last_event"] = "string"
 TOPICS["/HOTVision/events/event_count"] = "double"
 TOPICS["/HOTVision/events/usb_disconnects"] = "double"
-# Motor faults, like 2027_Biocore_Base's DeviceFaults (always published; --motor-fault adds one)
-FAKE_MOTORS = ("Intake/Pivot", "Intake/Pivot/CANcoder", "Intake/Roller", "Shooter/Flywheel", "Shooter/Flywheel2")
-for m in FAKE_MOTORS:
-    TOPICS[f"/HOT/Motors/{m}/Faults"] = "string[]"
-    TOPICS[f"/HOT/Motors/{m}/StickyFaults"] = "string[]"
-    TOPICS[f"/HOT/Motors/{m}/Connected"] = "boolean"
-    if m.endswith("/CANcoder"):
-        TOPICS[f"/HOT/Motors/{m}/MagnetHealth"] = "string"
 # CAN bus health, like 2027_Biocore_Base's CanBusStatus (--can-* options make one go bad)
 FAKE_BUSES = ("RF", "DT", "can_s0")
 for b in FAKE_BUSES:
@@ -545,29 +537,6 @@ def start_fake_hotvision(port: int, cam_settings: dict) -> None:
     print(f"fake HOTVision web API on 127.0.0.1:{port}")
 
 
-def motor_values(faults: list[str], sticky: list[str]) -> dict:
-    """HOT/Motors/<name>/{Faults, StickyFaults, Connected} for FAKE_MOTORS, with the faults given
-    as MOTOR=FAULT ("disconnected" = not on CAN)."""
-    vals = {}
-    for m in FAKE_MOTORS:
-        vals[f"/HOT/Motors/{m}/Faults"] = []
-        vals[f"/HOT/Motors/{m}/StickyFaults"] = []
-        vals[f"/HOT/Motors/{m}/Connected"] = True
-        if m.endswith("/CANcoder"):
-            vals[f"/HOT/Motors/{m}/MagnetHealth"] = "Magnet_Green"
-    for spec, key in [(f, "Faults") for f in faults] + [(f, "StickyFaults") for f in sticky]:
-        m, _, fault = spec.partition("=")
-        if m not in FAKE_MOTORS:
-            raise SystemExit(f"unknown motor {m!r}; the fake robot has {', '.join(FAKE_MOTORS)}")
-        if fault.startswith("Magnet_"):
-            vals[f"/HOT/Motors/{m}/MagnetHealth"] = fault
-        elif fault == "disconnected":
-            vals[f"/HOT/Motors/{m}/Connected"] = False
-        else:
-            vals[f"/HOT/Motors/{m}/{key}"] = vals[f"/HOT/Motors/{m}/{key}"] + [fault]
-    return vals
-
-
 def can_values(t: float, util: dict, errors: set, busoff: set) -> dict:
     """HOT/CAN/<bus>/... at time t: counters go up once a second on the buses given."""
     vals = {}
@@ -593,12 +562,6 @@ def main():
     ap.add_argument("--pit-status", action="store_true", help="hold-to-run pit test: also publish HOT/Pit/State, Steps, Held, ...")
     ap.add_argument("--pit-pause", action="store_true", help="--pit-status: the operator lets go during step 2")
     ap.add_argument("--pit-start", type=float, default=0.0, help="start this many seconds into the 36 s pit cycle")
-    ap.add_argument("--motor-fault", action="append", default=[], metavar="MOTOR=FAULT",
-                    help="an active motor fault, e.g. Shooter/Flywheel2=RotorFault1 (FAULT 'disconnected' = not on CAN)")
-    ap.add_argument("--motor-sticky", action="append", default=[], metavar="MOTOR=FAULT",
-                    help="a sticky motor fault, e.g. Intake/Pivot=Undervoltage")
-    ap.add_argument("--magnet", action="append", default=[], metavar="CANCODER=HEALTH",
-                    help="CANcoder magnet health, e.g. Intake/Pivot/CANcoder=Magnet_Red")
     ap.add_argument("--ctre-alert", action="append", default=[], metavar="DEVICE=KIND",
                     help="--system: a CTRE alert that's on, e.g. 'Talon FX 10 (RF)=Fault_RotorFault1' or "
                          "'CANcoder 47 (RF)=StickyFault_Undervoltage'")
@@ -638,7 +601,6 @@ def main():
     if args.web_port:
         start_fake_hotvision(args.web_port, cam_settings)
     t_start = time.monotonic() - args.pit_start
-    motor_vals = motor_values(args.motor_fault + args.magnet, args.motor_sticky)
     can_util = {b: float(v) for b, _, v in (x.partition("=") for x in args.can_util)}
     last_ctrl = 0.0
     last_seq, n_events = -1, 0
@@ -675,7 +637,6 @@ def main():
                 vals["/HOTVision/events/usb_disconnects"] = 0.0
         if t - last_ctrl > 0.5:  # control word / FMS info twice a second
             last_ctrl = t
-            vals.update(motor_vals)
             vals.update(can_values(t, can_util, set(args.can_errors), set(args.can_busoff)))
             vals.update({k: v for k, v in state["values"].items() if k.startswith("/DriverStation")})
         state["values"].update(vals)

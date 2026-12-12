@@ -33,14 +33,16 @@ pit_checks.yaml (optional):
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
-from hotwire.pitcheck.motors import MotorWatch, _in
+from hotwire.pitcheck.motors import _in
 
 ROOT = "/HOT/CAN"
 KEYS = ("State", "Status", "UtilizationPct", "ErrorCount", "BusOffCount", "TxFullCount")
 CAN_KEYS = {"expect", "max_util_pct", "max_errors"}
 NAME = "CAN bus"
+DISCOVER_S = 1.0  # after recording starts, wait this long for the buses' topics to be announced
 GOOD_STATE = "ErrorActive"
 
 
@@ -97,20 +99,56 @@ def buses_in_recording(rec: dict) -> list[str]:
     return [b for b in buses_in_topics(rec) if rec.get(f"{ROOT}/{b}/UtilizationPct")]
 
 
-class CanWatch(MotorWatch):
-    """Like MotorWatch, for /HOT/CAN/<bus>/ (the found buses are in .motors)."""
+class CanWatch:
+    """While a pit test records: find the buses (topics-only subscription), then record their topics
+    with a 2nd Recorder. stop() drops every subscription (rule 7)."""
 
-    root = ROOT
-    found_msg = "Pit test: checking {n} CAN bus(es)"
-    none_msg = "Pit test: the robot doesn't publish CAN bus health (HOT/CAN/<bus>/...)"
+    def __init__(self, nt, cfg: CanCheckCfg):
+        self.nt, self.cfg = nt, cfg
+        self.buses: list[str] | None = None  # None = still looking
+        self.rec = None
+        self.t0 = 0.0
+        self._disc_uid = None
+        self._wall0 = 0.0
 
-    @staticmethod
-    def find(names) -> list[str]:
-        return buses_in_topics(names)
+    def start(self, t0: float) -> None:
+        self.t0 = t0
+        self._wall0 = time.time()
+        self._disc_uid = self.nt.subscribe([ROOT + "/"], prefix=True, topics_only=True)
 
-    @staticmethod
-    def topics(items: list[str]) -> list[str]:
-        return topics_for(items)
+    def tick(self) -> str:
+        """Call while recording; returns a log line once the buses are found."""
+        if self.buses is not None or time.time() - self._wall0 < DISCOVER_S:
+            return ""
+        from hotwire.pitcheck.recorder import Recorder
+
+        found = buses_in_topics(t.name for t in self.nt.topics())
+        self._unsubscribe()
+        self.buses = sorted(set(found) | set(self.cfg.expect))
+        if self.buses:
+            self.rec = Recorder(self.nt, topics_for(self.buses))
+            self.rec.start()
+            self.t0 = self.rec.t_start_us / 1e6
+        return (f"Pit test: checking {len(found)} CAN bus(es)" if found
+                else "Pit test: the robot doesn't publish CAN bus health (HOT/CAN/<bus>/...)")
+
+    def snapshot(self) -> dict:
+        return self.rec.snapshot() if self.rec is not None else {}
+
+    def _unsubscribe(self) -> None:
+        if self._disc_uid is not None:
+            self.nt.unsubscribe(self._disc_uid)
+            self._disc_uid = None
+
+    def stop(self) -> dict:
+        """Stops everything; returns the bus recording."""
+        self._unsubscribe()
+        data = {}
+        if self.rec is not None:
+            self.rec.stop()
+            data = self.rec.snapshot()
+            self.rec = None
+        return data
 
 
 def _num(v) -> float | None:

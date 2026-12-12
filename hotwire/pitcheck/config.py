@@ -46,11 +46,12 @@ recording, see hotwire/pitcheck/cameras.py):
       stream: true          # also watch each camera's stream for a few seconds
     # cameras: false        # no camera checks
 
-Motor fault checks (optional section; without it every motor the robot publishes under
-HOT/Motors/<name>/Faults is checked while recording, see hotwire/pitcheck/motors.py):
+Motor fault checks (optional section; without it every CTRE device's alerts on the SystemCore
+server are checked while recording, see hotwire/pitcheck/ctre_alerts.py):
 
     motors:
       expect: [Intake/Pivot, Shooter/Flywheel]   # a missing motor fails
+      names: {"Talon FX 16 (RF)": Intake/Pivot}  # robot names for the alerts' CAN labels
     # motors: false         # no motor fault checks
 
 CAN bus checks (optional section; without it every bus the robot publishes under

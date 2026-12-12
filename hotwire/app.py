@@ -176,8 +176,8 @@ class MainWindow(QMainWindow):
         self.tray.setToolTip(f"HOTWire: {text}")
 
     def _show_motor_faults(self) -> None:
-        """Header badge: motor faults from CTRE's alerts (SystemCore server) or, with older robot
-        code, HOT/Motors/<name>/Faults. Hidden without them (NT down, on the field)."""
+        """Header badge: motor faults from CTRE's alerts (SystemCore server). Hidden without them
+        (server not connected, on the field)."""
         n, problems = self.ctx.motor_faults()
         if not n:
             self.motors.setText("")
@@ -187,13 +187,13 @@ class MainWindow(QMainWindow):
         if problems:
             self.motors.setText(f"⚙ {len(problems)} motor fault{'s' if len(problems) > 1 else ''}")
             self.motors.setStyleSheet(badge_style(STATUS_COLORS["fail"]))
-            self.motors.setToolTip(f"Active motor faults (from {self.ctx.motor_source}):\n" + "\n".join(problems))
+            self.motors.setToolTip("Active motor faults (CTRE alerts):\n" + "\n".join(problems))
         else:
             self.motors.setText(f"⚙ Motors OK ({n})")
             self.motors.setStyleSheet(badge_style(STATUS_COLORS["pass"]))
             warn = self.ctx.motor_warnings
             self.motors.setToolTip(
-                f"{n} devices, no active faults (from {self.ctx.motor_source})"
+                f"{n} CTRE devices, no active faults (CTRE alerts)"
                 + (f"\n{warn} sticky fault / reset alert(s): see the Pit Test or the driver station" if warn else "")
             )
 

@@ -1,51 +1,24 @@
-"""Motor fault checks for the pit test (UI-free): is any motor faulted or missing?
+"""The pit test's "Motor faults" row: its YAML section (UI-free).
 
 A faulted motor that just sits there while its partner does the work passes every mechanism
-check (the mechanism still gets to its target). So the robot publishes each motor's faults
-live, all the time (2027_Biocore_Base `first.lib.subsystems.DeviceFaults`, read-only for us):
+check (the mechanism still gets to its target), so the pit test also grades every CTRE device's
+faults. They come from CTRE's own alerts on the SystemCore server: see ctre_alerts.py (the
+reading, grading and analysis). The robot's old `HOT/Motors/<name>/Faults` topics
+(2027_Biocore_Base `DeviceFaults`, removed 2026-12-12) aren't read any more.
 
-    /HOT/Motors/<name>/Faults        string[]  active fault names, e.g. ["RotorFault1"]; [] = none
-    /HOT/Motors/<name>/StickyFaults  string[]  faults seen since they were last cleared
-    /HOT/Motors/<name>/Connected     boolean   the device answers on CAN
-    /HOT/Motors/<name>/MagnetHealth  string    CANcoders only (<name> ends in /CANcoder), sent when it
-                                               changes: Magnet_Green, Magnet_Orange, Magnet_Red, Magnet_Invalid
-
-<name> may contain slashes ("Intake/Pivot", "Drive/FrontLeft/Steer"). Every motor is found by
-itself (any topic under /HOT/Motors/ that ends in /Faults), so a new motor needs no HOTWire change.
-The fault names are CTRE's (Phoenix 6 getFault_<Name>), so they match Tuner X.
-
-One CheckResult "Motor faults" with one line per motor:
-    active fault or not connected during the run  fail
-    CANcoder magnet Red during the run            fail (too close or too far)
-    CANcoder magnet Orange or Invalid             warn (Orange: works, but less accurate)
-    sticky fault                                  warn ("since the last clear")
-    an expected motor that isn't published        fail
-
-Newer robot code dropped these topics for CTRE's own alerts (pitcheck/ctre_alerts.py, read from
-the SystemCore server); the Pit Test tab and the header use those when they're there.
-
-pit_checks.yaml (optional; without it every motor the robot publishes is checked):
+pit_checks.yaml (optional; without it every CTRE device the robot reports is checked):
 
     motors:
-      expect: [Intake/Pivot, Shooter/Flywheel]  # a missing motor fails
       names: {"Talon FX 16 (RF)": Intake/Pivot}  # names for CTRE's alerts (they only give id and bus)
-    # motors: false                             # no motor fault checks
-
-Strings in a recording: string[] values are stored joined with ", " (recorder.py), so
-"" means no faults.
+      expect: [Intake/Pivot, Shooter/Flywheel]   # a missing device fails
+    # motors: false                              # no motor fault checks
 """
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, field
 
-ROOT = "/HOT/Motors"
-KEYS = ("Faults", "StickyFaults", "Connected", "MagnetHealth")
-MAGNET_FAIL = {"Magnet_Red"}
-MAGNET_WARN = {"Magnet_Orange": "magnet Orange: works, but less accurate", "Magnet_Invalid": "magnet health Invalid"}
 MOTOR_KEYS = {"expect", "names"}
-DISCOVER_S = 1.0  # after recording starts, wait this long for the motors' topics to be announced
 NAME = "Motor faults"
 
 
@@ -63,7 +36,7 @@ def parse(raw, errors: list[str]) -> MotorCheckCfg:
     if raw is False:
         return MotorCheckCfg(enabled=False)
     if not isinstance(raw, dict):
-        errors.append("'motors' must be a mapping (expect) or false")
+        errors.append("'motors' must be a mapping (names, expect) or false")
         return MotorCheckCfg()
     cfg = MotorCheckCfg()
     bad = set(map(str, raw)) - MOTOR_KEYS
@@ -84,191 +57,8 @@ def parse(raw, errors: list[str]) -> MotorCheckCfg:
     return cfg
 
 
-# ------------------------------------------------------------ topics
-def motors_in_topics(names) -> list[str]:
-    """Motor names from NT topic names: anything under /HOT/Motors/ that has a Faults topic."""
-    out = set()
-    pre, suf = ROOT + "/", "/Faults"
-    for n in names:
-        if n.startswith(pre) and n.endswith(suf) and len(n) > len(pre) + len(suf):
-            out.add(n[len(pre) : -len(suf)])
-    return sorted(out)
-
-
-def topics_for(motors: list[str]) -> list[str]:
-    return [f"{ROOT}/{m}/{k}" for m in motors for k in KEYS]
-
-
-def motors_in_recording(rec: dict) -> list[str]:
-    """Motors with data in a recording (for re-analyzing a saved recording.csv)."""
-    return [m for m in motors_in_topics(rec) if rec.get(f"{ROOT}/{m}/Faults")]
-
-
-def names(value) -> list[str]:
-    """Fault names from a recorded value: a list (live) or "A, B" (joined / from recording.csv)."""
-    if isinstance(value, (list, tuple)):
-        return [str(v) for v in value if str(v)]
-    if isinstance(value, str):
-        return [s.strip() for s in value.split(",") if s.strip()]
-    return []
-
-
-def live_status(topic_names, get) -> tuple[int, list[str]]:
-    """For the header badge: (number of motors, problems like "Shooter/Flywheel2: RotorFault1").
-    topic_names: the NT topics known now; get(topic) -> current value."""
-    motors = motors_in_topics(topic_names)
-    problems = []
-    for m in motors:
-        if get(f"{ROOT}/{m}/Connected") is False:
-            problems.append(f"{m}: not connected")
-        elif active := names(get(f"{ROOT}/{m}/Faults")):
-            problems.append(f"{m}: {', '.join(active)}")
-        elif get(f"{ROOT}/{m}/MagnetHealth") in MAGNET_FAIL:
-            problems.append(f"{m}: magnet Red")
-    return len(motors), problems
-
-
-# ------------------------------------------------------------ recording (live)
-class MotorWatch:
-    """While a pit test records: find the motors (topics-only subscription), then record their
-    fault topics with a 2nd Recorder. stop() drops every subscription (rule 7).
-    canbus.CanWatch does the same for the CAN buses (it overrides root/find/topics/messages)."""
-
-    root = ROOT
-    found_msg = "Pit test: checking {n} motor(s) for faults"
-    none_msg = "Pit test: the robot doesn't publish motor faults (HOT/Motors/<name>/Faults)"
-
-    @staticmethod
-    def find(names) -> list[str]:
-        return motors_in_topics(names)
-
-    @staticmethod
-    def topics(items: list[str]) -> list[str]:
-        return topics_for(items)
-
-    def __init__(self, nt, cfg: MotorCheckCfg):
-        self.nt, self.cfg = nt, cfg
-        self.motors: list[str] | None = None  # None = still looking
-        self.rec = None
-        self.t0 = 0.0
-        self._disc_uid = None
-        self._wall0 = 0.0
-
-    def start(self, t0: float) -> None:
-        self.t0 = t0
-        self._wall0 = time.time()
-        self._disc_uid = self.nt.subscribe([self.root + "/"], prefix=True, topics_only=True)
-
-    def tick(self) -> str:
-        """Call while recording; returns a log line once the motors are found."""
-        if self.motors is not None or time.time() - self._wall0 < DISCOVER_S:
-            return ""
-        from hotwire.pitcheck.recorder import Recorder
-
-        found = self.find(t.name for t in self.nt.topics())
-        self._unsubscribe()
-        self.motors = sorted(set(found) | set(self.cfg.expect))
-        if self.motors:
-            self.rec = Recorder(self.nt, self.topics(self.motors))
-            self.rec.start()
-            self.t0 = self.rec.t_start_us / 1e6
-        return self.found_msg.format(n=len(found)) if found else self.none_msg
-
-    def snapshot(self) -> dict:
-        return self.rec.snapshot() if self.rec is not None else {}
-
-    def _unsubscribe(self) -> None:
-        if self._disc_uid is not None:
-            self.nt.unsubscribe(self._disc_uid)
-            self._disc_uid = None
-
-    def stop(self) -> dict:
-        """Stops everything; returns the motor recording."""
-        self._unsubscribe()
-        data = {}
-        if self.rec is not None:
-            self.rec.stop()
-            data = self.rec.snapshot()
-            self.rec = None
-        return data
-
-
-# ------------------------------------------------------------ analysis
 def _in(ser, t0: float, t1: float):
     """Samples from t0 to t1, plus the value held at t0."""
     held = [p for p in ser if p[0] <= t0]
     inside = [p for p in ser if t0 < p[0] <= t1]
     return ([held[-1]] if held else []) + inside
-
-
-def analyze_motors(cfg: MotorCheckCfg, rec: dict, motors: list[str] | None, t0: float, t1: float, final: bool) -> list:
-    """One CheckResult "Motor faults" (empty list when turned off).
-
-    motors: the motors to check (None = still looking for them, live only)."""
-    from hotwire.pitcheck.analyze import Metric
-    from hotwire.pitcheck.cameras import _result
-
-    if not cfg.enabled:
-        return []
-    if motors is None:
-        if final:
-            m = Metric(f"{ROOT}/", "motors", None, "", "warn", "recording stopped before the motors were checked")
-            return [_result(NAME, [m], t0, t1, True, m.detail)]
-        return [_result(NAME, [], t0, t1, False, "looking for motors on NetworkTables…")]
-    if not motors:
-        m = Metric(f"{ROOT}/", "motors", None, "", "info",
-                   "the robot doesn't publish motor faults (HOT/Motors/<name>/Faults): older robot code?")
-        return [_result(NAME, [m], t0, t1, final, m.detail)]
-
-    ms: list = []
-    problems: list[str] = []
-    for motor in motors:
-        base = f"{ROOT}/{motor}"
-        faults = _in(rec.get(f"{base}/Faults", []), t0, t1)
-        con = _in(rec.get(f"{base}/Connected", []), t0, t1)
-        sticky = _in(rec.get(f"{base}/StickyFaults", []), t0, t1)
-        if not faults and not con:
-            ms.append(Metric(f"{base}/Faults", motor, None, "no faults", "fail", "not on NetworkTables (motor missing?)"))
-            problems.append(f"{motor}: not published")
-            continue
-        active: list[str] = []
-        first_at = None
-        for t, v in faults:
-            for n in names(v):
-                if n not in active:
-                    active.append(n)
-                    first_at = t if first_at is None else first_at
-        lost = [t for t, v in con if isinstance(v, (int, float)) and not v]
-        if lost:
-            detail = f"not connected (CAN) at {max(lost[0] - t0, 0.0):.1f} s"
-            ms.append(Metric(f"{base}/Connected", motor, 0.0, "connected", "fail", detail))
-            problems.append(f"{motor}: not connected")
-            continue
-        issues: list[tuple[str, str, float | None, str]] = []  # (status, signal, value, detail)
-        if active:
-            when = "the whole test" if first_at is not None and first_at <= t0 else f"from {first_at - t0:.1f} s"
-            issues.append(("fail", f"{base}/Faults", float(len(active)), f"{', '.join(active)} ({when})"))
-            problems.append(f"{motor}: {', '.join(active)}")
-        magnet = [str(v) for _, v in _in(rec.get(f"{base}/MagnetHealth", []), t0, t1) if v]
-        if MAGNET_FAIL & set(magnet):
-            issues.append(("fail", f"{base}/MagnetHealth", None, "magnet Red: too close or too far from the CANcoder"))
-            problems.append(f"{motor}: magnet Red")
-        elif warn := next((MAGNET_WARN[v] for v in magnet if v in MAGNET_WARN), ""):
-            issues.append(("warn", f"{base}/MagnetHealth", None, warn))
-        last_sticky = names(sticky[-1][1]) if sticky else []
-        if last_sticky and not active:
-            issues.append(("warn", f"{base}/StickyFaults", 0.0,
-                           f"sticky: {', '.join(last_sticky)} (happened since the faults were last cleared)"))
-        if not issues:
-            ms.append(Metric(f"{base}/Faults", motor, 0.0, "no faults", "pass"))
-            continue
-        status = "fail" if any(i[0] == "fail" for i in issues) else "warn"
-        lead = next(i for i in issues if i[0] == status)
-        ms.append(Metric(lead[1], motor, lead[2], "no faults", status, "; ".join(i[3] for i in issues)))
-
-    if problems:
-        note = problems[0] + (f" (+{len(problems) - 1} more)" if len(problems) > 1 else "")
-    else:
-        warns = [m for m in ms if m.status == "warn"]
-        note = f"{len(motors)} motors OK" + (f", {len(warns)} with warnings (sticky faults, magnet)" if warns else "")
-    return [_result(NAME, ms, t0, t1, final, note)]

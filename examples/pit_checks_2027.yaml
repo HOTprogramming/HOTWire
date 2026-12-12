@@ -19,9 +19,9 @@
 # in (running)") starts with its start_step, so checks can't get matched to the wrong step.
 #
 # The readings come from HOT/Pit/...: the robot sends them to NetworkTables ONLY while the Pit
-# Test opmode runs (Intake.showLive, Drivetrain.showLive). Everything else is in the robot log.
+# Test opmode runs (Intake.showLive, Drivetrain.showLive, Shooter.showLive). Everything else is in the robot log.
 # Units: pivot = rotations (stowed 0.61, deployed 0.07; smaller is further out), roller = rotations/s,
-# drive speed = m/s, turn rate = rad/s, amps = supply current.
+# drive speed = m/s, turn rate = rad/s, flywheel = rotations/s, amps = supply current.
 # Between steps the intake's idle stows it (pivot back to 0.61, rollers off).
 
 defaults:
@@ -46,7 +46,7 @@ cameras:
 # the Pigeon; robot code's AlertableCollection, shown on the SystemCore's own server, port 6810).
 # An active fault (e.g. RotorFault1, BadMagnet) or a device that drops off CAN fails; a sticky
 # fault or a reset warns. This catches a faulted motor that just sits there while its partner does
-# the work (the mechanism checks would still pass). Older robot code: HOT/Motors/<name>/Faults.
+# the work (the mechanism checks would still pass).
 # The alerts only give the CAN id and bus, so `names` gives them the robot's names
 # (from 2027_Biocore_Base: IntakeConstants, ShooterConstants, CompBotTunerConstants).
 motors:
@@ -58,6 +58,7 @@ motors:
     "Talon FX 20 (can_s0)": Intake/Roller3
     "Talon FX 10 (RF)": Shooter/Flywheel
     "Talon FX 11 (RF)": Shooter/Flywheel2
+    "Talon FX 9 (RF)": Shooter/Flywheel3
     "Talon FX 8 (DT)": Drive/FrontLeft/Drive
     "Talon FX 7 (DT)": Drive/FrontLeft/Steer
     "CANcoder 41 (DT)": Drive/FrontLeft/CANcoder
@@ -93,10 +94,18 @@ signals:
   drive_speed:   HOT/Pit/Drive/Speed
   turn_rate:     HOT/Pit/Drive/TurnRate
   drive_amps:    HOT/Pit/Drive/TotalAmps
+  flywheel_vel:  HOT/Pit/Shooter/FlywheelVelocity
+  flywheel_amps: HOT/Pit/Shooter/FlywheelAmps
+  fly1_vel:      HOT/Pit/Shooter/Motor1Velocity   # motor 10, the leader
+  fly1_amps:     HOT/Pit/Shooter/Motor1Amps
+  fly2_vel:      HOT/Pit/Shooter/Motor2Velocity   # motor 11, follower
+  fly2_amps:     HOT/Pit/Shooter/Motor2Amps
+  fly3_vel:      HOT/Pit/Shooter/Motor3Velocity   # motor 9, follower
+  fly3_amps:     HOT/Pit/Shooter/Motor3Amps
 
 checks:
   - name: 1 Intake stow
-    start_step: "1/6"
+    start_step: "1/7"
     window: 2.0
     expect:
       pivot_pos:  { final: 0.61, tolerance: 0.05 }
@@ -104,7 +113,7 @@ checks:
       roller_vel: { steady: [-5, 5] }
 
   - name: 2 Intake deploy and roll in
-    start_step: "2/6"
+    start_step: "2/7"
     window: 4.0            # deploy took ~1.5 s on 2026-11-25, then the rollers spin up
     expect:
       pivot_pos:   { final: 0.07, tolerance: 0.05 }
@@ -113,7 +122,7 @@ checks:
       roller_amps: { peak_max: 100, mah_max: 25 }   # 8.7 mAh
 
   - name: 3 Intake outtake
-    start_step: "3/6"
+    start_step: "3/7"
     window: 3.0
     expect:
       pivot_pos:   { final: 0.07, tolerance: 0.05 }
@@ -121,22 +130,37 @@ checks:
       roller_amps: { peak_max: 100, mah_max: 20 }   # 6.4 mAh
 
   - name: 4 Drive forward slowly
-    start_step: "4/6"
+    start_step: "4/7"
     window: 1.0            # 0.3 m/s for 1 s
     expect:
       drive_speed: { steady: [0.15, 0.45] }
       drive_amps:  { peak_max: 200, mah_max: 5 }    # 1.1 mAh
 
   - name: 5 Drive back slowly
-    start_step: "5/6"
+    start_step: "5/7"
     window: 1.0            # speed is a size (always positive)
     expect:
       drive_speed: { steady: [0.15, 0.45] }
       drive_amps:  { peak_max: 200, mah_max: 5 }    # 0.5 mAh
 
   - name: 6 Turn slowly
-    start_step: "6/6"
+    start_step: "6/7"
     window: 2.0            # 0.5 rad/s counterclockwise for 2 s
     expect:
       turn_rate:  { steady: [0.1, 0.7] }   # open-loop drive: the robot turns ~0.2 rad/s (2026-11-28)
       drive_amps: { peak_max: 200, mah_max: 8 }     # 2.3 mAh
+
+  - name: 7 Shooter spin up
+    start_step: "7/7"
+    window: 3.0            # 48 rps; motors 10 + 11 got there in ~1 s on 2026-12-12 (40 A peak each)
+    expect:
+      flywheel_vel:  { final: 48, tolerance: 3 }
+      flywheel_amps: { peak_max: 150 }
+      # Each motor on its own: the flywheel still reaches speed with one motor dead, so check that
+      # every motor turns and pushes. Motor 9 read 0 rps and 0 A on 2026-12-12 (RotorFault1).
+      fly1_vel:  { final: 48, tolerance: 3 }
+      fly2_vel:  { final: 48, tolerance: 3 }
+      fly3_vel:  { final: 48, tolerance: 3 }
+      fly1_amps: { peak_min: 10 }
+      fly2_amps: { peak_min: 10 }
+      fly3_amps: { peak_min: 10 }

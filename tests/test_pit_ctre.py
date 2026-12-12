@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from hotwire.pitcheck import canbus as canc
+from hotwire.pitcheck import config as pc
 from hotwire.pitcheck import ctre_alerts as ca
 from hotwire.pitcheck import motors as mc
 from tests.test_nt_fake_robot import BACKENDS
@@ -18,6 +20,16 @@ from tests.test_nt_fake_robot import BACKENDS
 ROOT = Path(__file__).parents[1]
 NT_PORT, SYS_PORT = 15890, 15891
 R = ca.ROOT
+
+
+def test_config():
+    assert pc.load_text("signals: {}").motors == mc.MotorCheckCfg()  # on by default
+    assert not pc.load_text("signals: {}\nmotors: false").motors.enabled
+    cfg = pc.load_text('signals: {}\nmotors: {expect: [Intake/Pivot, /Shooter/Flywheel], names: {"Talon FX 16 (RF)": Intake/Pivot}}')
+    assert cfg.motors.expect == ["Intake/Pivot", "Shooter/Flywheel"] and not cfg.errors
+    assert cfg.motors.names == {"Talon FX 16 (RF)": "Intake/Pivot"}
+    bad = pc.load_text("signals: {}\nmotors: {expect: Intake/Pivot, colour: red}")
+    assert len(bad.errors) == 2, bad.errors
 
 
 def test_parse_and_grade():
@@ -82,9 +94,9 @@ def test_analyze_alerts():
 
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_pit_test_reads_ctre_alerts(tmp_path, monkeypatch, backend):
-    """Fake robot code (no HOT/Motors faults needed) + fake SystemCore server with a RotorFault1 and a
-    sticky fault: the header badge and the Pit Test's Motor faults row come from the alerts, the
-    saved recording re-checks the same, and the alert subscription is closed after the run."""
+    """Fake robot code (with two bad CAN buses) + fake SystemCore server with a RotorFault1 and a sticky
+    fault: the header badge and the Pit Test's Motor faults row come from the alerts, the CAN bus row
+    from HOT/CAN, the saved recording re-checks the same, and every subscription is closed after the run."""
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     monkeypatch.setenv("HOTWIRE_HOME", str(tmp_path / "home"))
     from PySide6.QtWidgets import QApplication
@@ -96,7 +108,8 @@ def test_pit_test_reads_ctre_alerts(tmp_path, monkeypatch, backend):
 
     fake = [sys.executable, str(ROOT / "tools" / "fake_robot.py")]
     procs = [
-        subprocess.Popen(fake + ["--port", str(NT_PORT)], stdout=subprocess.DEVNULL),
+        subprocess.Popen(fake + ["--port", str(NT_PORT), "--can-util", "RF=85", "--can-errors", "DT"],
+                         stdout=subprocess.DEVNULL),
         subprocess.Popen(fake + ["--port", str(SYS_PORT), "--system", "--ctre-alert", "Talon FX 10 (RF)=Fault_RotorFault1",
                                  "--ctre-alert", "CANcoder 47 (RF)=StickyFault_Undervoltage"], stdout=subprocess.DEVNULL),
     ]
@@ -131,15 +144,23 @@ def test_pit_test_reads_ctre_alerts(tmp_path, monkeypatch, backend):
 
         try:
             assert spin(6, lambda: ctx.nt.connected and ctx.system.nt.connected and ctx.state.known)
-            # header: from the alerts (4 CTRE devices), not from HOT/Motors (5 fake motors)
+            # header: from the alerts (4 CTRE devices)
             assert spin(4, lambda: ctx.motor_faults()[0] == 4), ctx.motor_faults()
-            assert ctx.motor_source == "CTRE alerts" and ctx.motor_warnings == 1
+            assert ctx.motor_warnings == 1
             assert ctx.motor_faults()[1] == ["Talon FX 10 (RF): RotorFault1"]
 
             tab = PitTab(ctx)
+            assert ("–", mc.NAME, None, "") in tab.planned_rows()  # planned before the run
+            assert ("–", canc.NAME, None, "") in tab.planned_rows()
             tab.start_recording()
             assert spin(4, lambda: tab._alerts is not None and tab._alerts.devices is not None)
             assert spin(3, lambda: any(r.check.name == mc.NAME and r.status == "fail" for r in tab.results))
+            assert spin(3, lambda: tab.can_list is not None), "CAN buses never looked up"
+            assert tab.can_list == ["DT", "RF", "can_s0"]
+            spin(2.5, lambda: False)  # DT's error counter goes up once a second
+            # live: the CAN row has data while recording (not "not published")
+            (c,) = [r for r in tab.results if r.check.name == canc.NAME]
+            assert not any("not on NetworkTables" in m.detail for m in c.metrics), c.metrics
             tab.stop_recording()
             (r,) = [r for r in tab.results if r.check.name == mc.NAME]
             by = {m.kind: m.status for m in r.metrics}
@@ -147,13 +168,23 @@ def test_pit_test_reads_ctre_alerts(tmp_path, monkeypatch, backend):
             assert by == {"Shooter/Flywheel": "fail", "Intake/Pivot": "pass", "Intake/Pivot/CANcoder": "warn",
                           "Intake/Roller": "pass"}, r.metrics
             assert "RotorFault1" in r.note
-            assert tab._alerts._uid is None  # subscription closed
+            (c,) = [r for r in tab.results if r.check.name == canc.NAME]
+            can_by = {m.kind: m.status for m in c.metrics}
+            assert c.status == "fail" and can_by["RF: use"] == "fail" and can_by["DT: errors"] == "fail", c.metrics
+            assert can_by["can_s0: use"] == "pass" and can_by["can_s0: state"] == "pass", c.metrics
+            names = [x.check.name for x in tab.results]
+            assert names.index(mc.NAME) + 1 == names.index(canc.NAME)  # motors, then CAN
+            # every subscription the run opened is closed
+            assert tab._alerts._uid is None
+            assert tab._can.rec is None and tab._can._disc_uid is None
             run = sorted((tmp_path / "save" / "PitTests").iterdir())[-1]
             rec = load_csv(run / "recording.csv")
             tab.rec, tab.rec_source = rec, str(run / "recording.csv")
             tab.run_analysis(final=True)
             (again,) = [r for r in tab.results if r.check.name == mc.NAME]
             assert {m.kind: m.status for m in again.metrics} == by
+            (c2,) = [r for r in tab.results if r.check.name == canc.NAME]
+            assert {m.kind: m.status for m in c2.metrics} == can_by
             tab.shutdown()
         finally:
             ctx.stop_nt()
