@@ -8,6 +8,7 @@ from PySide6.QtCore import QObject, Signal
 
 from hotwire.logsync import Index
 from hotwire.nt4 import make_client
+from hotwire.pitcheck import ctre_alerts
 from hotwire.pitcheck import motors as motor_checks
 from hotwire.robotstate import Gate, RobotState, RobotStateReader, gate
 from hotwire.settings import Settings, data_dir
@@ -37,6 +38,8 @@ class AppContext(QObject):
         self.subscribe_battery()
         # motor faults for the header badge (robot code publishes HOT/Motors/<name>/Faults)
         self._motors_uid = None
+        self.motor_source = ""  # where motor_faults() read them: "CTRE alerts" or "HOT/Motors"
+        self.motor_warnings = 0  # CTRE alerts: sticky faults, resets (not counted as faults)
         self.subscribe_motors()
         self.start_nt()
         self.log(f"NetworkTables client: {self.nt_backend_desc}")
@@ -73,9 +76,17 @@ class AppContext(QObject):
             self._motors_uid = self.nt.subscribe([motor_checks.ROOT + "/"], prefix=True, periodic=0.5)
 
     def motor_faults(self) -> tuple[int, list[str]]:
-        """(motors published, problems), for the header. (0, []) on the field or without data."""
+        """(devices, problems), for the header. (0, []) on the field or without data.
+        CTRE's alerts on the SystemCore server first (newer robot code), else HOT/Motors/."""
+        sysr = self.system
+        if sysr is not None and not sysr.field_mode and sysr.nt.connected:
+            n, problems, warns = ctre_alerts.live_status([t.name for t in sysr.nt.topics()], sysr.nt.get)
+            if n:
+                self.motor_source, self.motor_warnings = "CTRE alerts", warns
+                return n, problems
         if self._motors_uid is None or not self.nt.connected:
             return 0, []
+        self.motor_source, self.motor_warnings = "HOT/Motors", 0
         return motor_checks.live_status([t.name for t in self.nt.topics()], self.nt.get)
 
     def battery_voltage(self) -> float | None:

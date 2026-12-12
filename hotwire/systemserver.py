@@ -17,6 +17,7 @@ Topics used:
                                  ramutil (%), temp (C), brownout, faults/canbus_down, emmc/status,
                                  osver
   /Netcomm/Status/HasUserCode    robot code is running
+  /Netcomm/Alerts/CTRE/...       CTRE's fault alerts (motor faults, see pitcheck/ctre_alerts.py)
 
 Field rule: with the FMS attached, only the ControlData subscription stays (like robot code's
 DS/FMS one); the /sys/ and /Netcomm/Status/ ones are dropped until the FMS is gone.
@@ -30,7 +31,9 @@ from hotwire.nt4 import make_client
 
 SYSTEM_PORT = 6810
 CONTROL_TOPIC = "/Netcomm/Control/ControlData"
-HEALTH_PREFIXES = ["/sys/", "/Netcomm/Status/"]
+# /Netcomm/Alerts/CTRE/: CTRE's fault alerts for every motor, CANcoder and the Pigeon (robot code's
+# AlertableCollection), for the header's motor badge (pitcheck/ctre_alerts.py)
+HEALTH_PREFIXES = ["/sys/", "/Netcomm/Status/", "/Netcomm/Alerts/CTRE/"]
 MODES = {0: "unknown", 1: "autonomous", 2: "teleoperated", 3: "utility"}
 
 

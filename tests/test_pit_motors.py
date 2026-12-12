@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from hotwire.pitcheck import config as pc
+from hotwire.pitcheck import canbus as canc
 from hotwire.pitcheck import motors as mc
 
 ROOT = Path(__file__).parents[1]
@@ -104,6 +105,28 @@ def test_live_status():
     }
     n, problems = mc.live_status(list(vals), vals.get)
     assert n == 3 and problems == ["B: RotorFault1", "C: not connected"]
+    vals["/HOT/Motors/A/MagnetHealth"] = "Magnet_Red"
+    assert mc.live_status(list(vals), vals.get)[1][0] == "A: magnet Red"
+
+
+def test_magnet_health():
+    rec = {
+        "/HOT/Motors/Pivot/CANcoder/Faults": [(9.0, "")],
+        "/HOT/Motors/Pivot/CANcoder/Connected": [(9.0, True)],
+        "/HOT/Motors/Pivot/CANcoder/MagnetHealth": [(9.0, "Magnet_Green"), (11.0, "Magnet_Orange")],
+        "/HOT/Motors/Arm/CANcoder/Faults": [(9.0, "")],
+        "/HOT/Motors/Arm/CANcoder/Connected": [(9.0, True)],
+        "/HOT/Motors/Arm/CANcoder/MagnetHealth": [(9.0, "Magnet_Red")],
+        "/HOT/Motors/Wrist/CANcoder/Faults": [(9.0, "")],
+        "/HOT/Motors/Wrist/CANcoder/Connected": [(9.0, True)],
+        "/HOT/Motors/Wrist/CANcoder/MagnetHealth": [(9.0, "Magnet_Green")],
+    }
+    (r,) = mc.analyze_motors(mc.MotorCheckCfg(), rec, mc.motors_in_recording(rec), 10, 14, True)
+    by = {m.kind: m for m in r.metrics}
+    assert by["Pivot/CANcoder"].status == "warn" and "Orange" in by["Pivot/CANcoder"].detail
+    assert by["Arm/CANcoder"].status == "fail" and "Red" in by["Arm/CANcoder"].detail
+    assert by["Wrist/CANcoder"].status == "pass"
+    assert r.status == "fail" and "magnet Red" in r.note
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
@@ -122,7 +145,8 @@ def test_pit_test_checks_motor_faults_live(tmp_path, monkeypatch, backend):
 
     p = subprocess.Popen(
         [sys.executable, str(ROOT / "tools" / "fake_robot.py"), "--port", str(NT_PORT),
-         "--motor-fault", "Shooter/Flywheel2=RotorFault1", "--motor-sticky", "Intake/Pivot=Undervoltage"],
+         "--motor-fault", "Shooter/Flywheel2=RotorFault1", "--motor-sticky", "Intake/Pivot=Undervoltage",
+         "--magnet", "Intake/Pivot/CANcoder=Magnet_Red", "--can-util", "RF=85", "--can-errors", "DT"],
         stdout=subprocess.DEVNULL,
     )
     try:
@@ -158,24 +182,36 @@ def test_pit_test_checks_motor_faults_live(tmp_path, monkeypatch, backend):
         try:
             assert spin(5, lambda: ctx.nt.connected and ctx.state.known)
             # header status (outside the pit test)
-            assert spin(3, lambda: ctx.motor_faults()[0] == 4), ctx.motor_faults()
-            assert ctx.motor_faults()[1] == ["Shooter/Flywheel2: RotorFault1"]
+            assert spin(3, lambda: ctx.motor_faults()[0] == 5), ctx.motor_faults()
+            assert ctx.motor_faults()[1] == ["Intake/Pivot/CANcoder: magnet Red", "Shooter/Flywheel2: RotorFault1"]
 
             tab = PitTab(ctx)
             assert ("–", mc.NAME, None, "") in tab.planned_rows()  # planned before the run
+            assert ("–", canc.NAME, None, "") in tab.planned_rows()
             tab.start_recording()
             assert tab.recorder is not None
             assert spin(4, lambda: tab.motor_list is not None), "motors never looked up"
-            assert tab.motor_list == ["Intake/Pivot", "Intake/Roller", "Shooter/Flywheel", "Shooter/Flywheel2"]
+            assert tab.motor_list == ["Intake/Pivot", "Intake/Pivot/CANcoder", "Intake/Roller", "Shooter/Flywheel",
+                                      "Shooter/Flywheel2"]
             assert spin(3, lambda: any(r.check.name == mc.NAME and r.status == "fail" for r in tab.results))
+            assert spin(3, lambda: tab.can_list is not None), "CAN buses never looked up"
+            assert tab.can_list == ["DT", "RF", "can_s0"]
+            spin(2.5, lambda: False)  # DT's error counter goes up once a second
             tab.stop_recording()
             (r,) = [r for r in tab.results if r.check.name == mc.NAME]
             by = {m.kind: m.status for m in r.metrics}
-            assert by == {"Intake/Pivot": "warn", "Intake/Roller": "pass", "Shooter/Flywheel": "pass",
-                          "Shooter/Flywheel2": "fail"}, r.metrics
-            assert "RotorFault1" in r.note
-            # everything the motor check opened is closed
+            assert by == {"Intake/Pivot": "warn", "Intake/Pivot/CANcoder": "fail", "Intake/Roller": "pass",
+                          "Shooter/Flywheel": "pass", "Shooter/Flywheel2": "fail"}, r.metrics
+            assert "magnet Red" in next(m.detail for m in r.metrics if m.kind == "Intake/Pivot/CANcoder")
+            (c,) = [r for r in tab.results if r.check.name == canc.NAME]
+            can_by = {m.kind: m.status for m in c.metrics}
+            assert c.status == "fail" and can_by["RF: use"] == "fail" and can_by["DT: errors"] == "fail", c.metrics
+            assert can_by["can_s0: use"] == "pass" and can_by["can_s0: state"] == "pass", c.metrics
+            names = [x.check.name for x in tab.results]
+            assert names.index(mc.NAME) + 1 == names.index(canc.NAME)  # motors, then CAN
+            # everything the motor and CAN checks opened is closed
             assert tab._motors.rec is None and tab._motors._disc_uid is None
+            assert tab._can.rec is None and tab._can._disc_uid is None
             run = sorted((tmp_path / "save" / "PitTests").iterdir())[-1]
             assert "Motor faults" in (run / "report.txt").read_text(encoding="utf-8")
             rec = load_csv(run / "recording.csv")
@@ -185,6 +221,8 @@ def test_pit_test_checks_motor_faults_live(tmp_path, monkeypatch, backend):
             tab.run_analysis(final=True)
             (again,) = [r for r in tab.results if r.check.name == mc.NAME]
             assert {m.kind: m.status for m in again.metrics} == by
+            (c2,) = [r for r in tab.results if r.check.name == canc.NAME]
+            assert {m.kind: m.status for m in c2.metrics} == can_by
             tab.shutdown()
         finally:
             ctx.stop_nt()

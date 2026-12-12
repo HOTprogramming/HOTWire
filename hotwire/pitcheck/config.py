@@ -52,6 +52,15 @@ HOT/Motors/<name>/Faults is checked while recording, see hotwire/pitcheck/motors
     motors:
       expect: [Intake/Pivot, Shooter/Flywheel]   # a missing motor fails
     # motors: false         # no motor fault checks
+
+CAN bus checks (optional section; without it every bus the robot publishes under
+HOT/CAN/<bus>/ is checked while recording, see hotwire/pitcheck/canbus.py):
+
+    can:
+      expect: [RF, DT]      # a missing bus fails
+      max_util_pct: 70
+      max_errors: 0         # how much ErrorCount may go up during the run
+    # can: false            # no CAN bus checks
 """
 
 from __future__ import annotations
@@ -64,6 +73,7 @@ from ruamel.yaml import YAML
 
 from hotwire.nt4 import norm
 from hotwire.pitcheck import cameras as cam_checks
+from hotwire.pitcheck import canbus as can_checks
 from hotwire.pitcheck import motors as motor_checks
 from hotwire.pitcheck import steps as pit_steps
 
@@ -127,6 +137,7 @@ class PitConfig:
     step_topic: str = DEFAULT_STEP_TOPIC  # string topic with the robot's pit step name
     cameras: cam_checks.CameraCheckCfg = field(default_factory=cam_checks.CameraCheckCfg)
     motors: motor_checks.MotorCheckCfg = field(default_factory=motor_checks.MotorCheckCfg)
+    can: can_checks.CanCheckCfg = field(default_factory=can_checks.CanCheckCfg)
 
     def topic(self, alias: str) -> str:
         return self.signals.get(alias, norm(alias))
@@ -275,6 +286,7 @@ def load_text(text: str, path: Path | None = None) -> PitConfig:
         step_topic=_step_topic(doc.get("step_signal"), signals),
         cameras=cam_checks.parse(doc.get("cameras"), errors),
         motors=motor_checks.parse(doc.get("motors"), errors),
+        can=can_checks.parse(doc.get("can"), errors),
     )
 
 

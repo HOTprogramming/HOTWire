@@ -79,11 +79,19 @@ TOPICS["/HOTVision/events/last_event"] = "string"
 TOPICS["/HOTVision/events/event_count"] = "double"
 TOPICS["/HOTVision/events/usb_disconnects"] = "double"
 # Motor faults, like 2027_Biocore_Base's DeviceFaults (always published; --motor-fault adds one)
-FAKE_MOTORS = ("Intake/Pivot", "Intake/Roller", "Shooter/Flywheel", "Shooter/Flywheel2")
+FAKE_MOTORS = ("Intake/Pivot", "Intake/Pivot/CANcoder", "Intake/Roller", "Shooter/Flywheel", "Shooter/Flywheel2")
 for m in FAKE_MOTORS:
     TOPICS[f"/HOT/Motors/{m}/Faults"] = "string[]"
     TOPICS[f"/HOT/Motors/{m}/StickyFaults"] = "string[]"
     TOPICS[f"/HOT/Motors/{m}/Connected"] = "boolean"
+    if m.endswith("/CANcoder"):
+        TOPICS[f"/HOT/Motors/{m}/MagnetHealth"] = "string"
+# CAN bus health, like 2027_Biocore_Base's CanBusStatus (--can-* options make one go bad)
+FAKE_BUSES = ("RF", "DT", "can_s0")
+for b in FAKE_BUSES:
+    for key, typ in (("State", "string"), ("Status", "string"), ("UtilizationPct", "double"),
+                     ("ErrorCount", "int"), ("BusOffCount", "int"), ("TxFullCount", "int")):
+        TOPICS[f"/HOT/CAN/{b}/{key}"] = typ
 # Topic properties, like a WPILib unit topic publishes ("unit" = the unit's name)
 PROPERTIES = {"/HOT/Robot/BatteryVoltage": {"unit": "volt"}}
 TYPE_IDS = {"boolean": 0, "double": 1, "int": 2, "float": 3, "string": 4, "string[]": 20, "struct:ControlWord": 5,
@@ -545,14 +553,32 @@ def motor_values(faults: list[str], sticky: list[str]) -> dict:
         vals[f"/HOT/Motors/{m}/Faults"] = []
         vals[f"/HOT/Motors/{m}/StickyFaults"] = []
         vals[f"/HOT/Motors/{m}/Connected"] = True
+        if m.endswith("/CANcoder"):
+            vals[f"/HOT/Motors/{m}/MagnetHealth"] = "Magnet_Green"
     for spec, key in [(f, "Faults") for f in faults] + [(f, "StickyFaults") for f in sticky]:
         m, _, fault = spec.partition("=")
         if m not in FAKE_MOTORS:
             raise SystemExit(f"unknown motor {m!r}; the fake robot has {', '.join(FAKE_MOTORS)}")
-        if fault == "disconnected":
+        if fault.startswith("Magnet_"):
+            vals[f"/HOT/Motors/{m}/MagnetHealth"] = fault
+        elif fault == "disconnected":
             vals[f"/HOT/Motors/{m}/Connected"] = False
         else:
             vals[f"/HOT/Motors/{m}/{key}"] = vals[f"/HOT/Motors/{m}/{key}"] + [fault]
+    return vals
+
+
+def can_values(t: float, util: dict, errors: set, busoff: set) -> dict:
+    """HOT/CAN/<bus>/... at time t: counters go up once a second on the buses given."""
+    vals = {}
+    for b in FAKE_BUSES:
+        base = f"/HOT/CAN/{b}/"
+        vals[base + "State"] = "BusOff" if b in busoff and int(t) % 10 == 5 else "ErrorActive"
+        vals[base + "Status"] = "OK"
+        vals[base + "UtilizationPct"] = round(util.get(b, 35.0) + 3 * math.sin(t), 1)
+        vals[base + "ErrorCount"] = int(t) if b in errors else 0
+        vals[base + "BusOffCount"] = int(t / 10) if b in busoff else 0
+        vals[base + "TxFullCount"] = 0
     return vals
 
 
@@ -571,6 +597,14 @@ def main():
                     help="an active motor fault, e.g. Shooter/Flywheel2=RotorFault1 (FAULT 'disconnected' = not on CAN)")
     ap.add_argument("--motor-sticky", action="append", default=[], metavar="MOTOR=FAULT",
                     help="a sticky motor fault, e.g. Intake/Pivot=Undervoltage")
+    ap.add_argument("--magnet", action="append", default=[], metavar="CANCODER=HEALTH",
+                    help="CANcoder magnet health, e.g. Intake/Pivot/CANcoder=Magnet_Red")
+    ap.add_argument("--ctre-alert", action="append", default=[], metavar="DEVICE=KIND",
+                    help="--system: a CTRE alert that's on, e.g. 'Talon FX 10 (RF)=Fault_RotorFault1' or "
+                         "'CANcoder 47 (RF)=StickyFault_Undervoltage'")
+    ap.add_argument("--can-util", action="append", default=[], metavar="BUS=PCT", help="CAN bus use, e.g. RF=85")
+    ap.add_argument("--can-errors", action="append", default=[], metavar="BUS", help="this bus's ErrorCount goes up")
+    ap.add_argument("--can-busoff", action="append", default=[], metavar="BUS", help="this bus goes off now and then")
     args = ap.parse_args()
     if args.system:
         return system_main(args)
@@ -604,7 +638,8 @@ def main():
     if args.web_port:
         start_fake_hotvision(args.web_port, cam_settings)
     t_start = time.monotonic() - args.pit_start
-    motor_vals = motor_values(args.motor_fault, args.motor_sticky)
+    motor_vals = motor_values(args.motor_fault + args.magnet, args.motor_sticky)
+    can_util = {b: float(v) for b, _, v in (x.partition("=") for x in args.can_util)}
     last_ctrl = 0.0
     last_seq, n_events = -1, 0
     while True:
@@ -641,6 +676,7 @@ def main():
         if t - last_ctrl > 0.5:  # control word / FMS info twice a second
             last_ctrl = t
             vals.update(motor_vals)
+            vals.update(can_values(t, can_util, set(args.can_errors), set(args.can_busoff)))
             vals.update({k: v for k, v in state["values"].items() if k.startswith("/DriverStation")})
         state["values"].update(vals)
         for c in list(state["clients"]):
@@ -651,9 +687,50 @@ def main():
         time.sleep(0.02)
 
 
+# CTRE's alerts as robot code's AlertableCollection("CTRE") shows them on the SystemCore server
+# (names and CTRE's levels as seen on the robot 2026-12-12)
+FAKE_CTRE = {'Talon FX 10 ("RF")': "talon", 'Talon FX 16 ("RF")': "talon", 'CANcoder 47 ("RF")': "cancoder",
+             'Talon FX 17 ("can_s0")': "talon"}
+CTRE_KINDS = {
+    "talon": {"IsConnected": 0, "HasReset": 0, "Fault_Hardware": 0, "Fault_RotorFault1": 2, "Fault_Undervoltage": 1,
+              "StickyFault_Hardware": 1, "StickyFault_Undervoltage": 2},
+    "cancoder": {"IsConnected": 0, "HasReset": 0, "Fault_Hardware": 0, "Fault_BadMagnet": 1, "StickyFault_Undervoltage": 2},
+}
+
+
+def ctre_alert_topics() -> dict[str, tuple[str, str]]:
+    """{label ('Talon FX 10 (RF)') + ' ' + kind: (active topic, text topic)}."""
+    out = {}
+    for dev, typ in FAKE_CTRE.items():
+        for kind, lvl in CTRE_KINDS[typ].items():
+            base = f"/Netcomm/Alerts/CTRE/{lvl}/{dev} {kind}/"
+            out[f"{dev.replace(chr(34), '')} {kind}"] = (base + "active", base + "text")
+    return out
+
+
+def ctre_alert_values(on: list[str]) -> dict:
+    """Every CTRE alert off, except the ones given as 'Talon FX 10 (RF)=Fault_RotorFault1'."""
+    topics = ctre_alert_topics()
+    vals = {}
+    for key, (act, txt) in topics.items():
+        vals[act] = 0
+        dev, kind = key.rsplit(" ", 1)
+        vals[txt] = f"{dev}: {kind} - fake explanation of {kind}"
+    for spec in on:
+        dev, _, kind = spec.partition("=")
+        key = f"{dev} {kind}"
+        if key not in topics:
+            raise SystemExit(f"unknown CTRE alert {spec!r}; known: {', '.join(sorted(topics))}")
+        vals[topics[key][0]] = now_us()
+    return vals
+
+
 def system_main(args):
     TOPICS.clear()
     TOPICS.update(SYSTEM_TOPICS)
+    for act, txt in ctre_alert_topics().values():
+        TOPICS[act] = "int"
+        TOPICS[txt] = "string"
     IDS.clear()
     IDS.update({name: i + 1 for i, name in enumerate(TOPICS)})
     vals = {
@@ -670,6 +747,7 @@ def system_main(args):
         "/sys/emmc/status": "good",
         "/sys/osver": "limelightosr-2027.0.0-alpha17",
     }
+    vals.update(ctre_alert_values(args.ctre_alert))
     state = {"clients": [], "values": dict(vals)}
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

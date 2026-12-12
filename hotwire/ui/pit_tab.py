@@ -39,6 +39,8 @@ from hotwire import folders, jetson, sshconn
 from hotwire.pitcheck import analyze as an
 from hotwire.pitcheck import cameras as cc
 from hotwire.pitcheck import config as pc
+from hotwire.pitcheck import canbus as canc
+from hotwire.pitcheck import ctre_alerts as ca
 from hotwire.pitcheck import motors as mc
 from hotwire.pitcheck import steps as ps
 from hotwire.pitcheck.recorder import Recorder, load_csv, save_csv
@@ -106,6 +108,9 @@ class PitTab(QWidget):
         self._cam_stream_t0 = 0.0
         # motor fault checks while recording (hotwire/pitcheck/motors.py)
         self._motors: mc.MotorWatch | None = None
+        self._can: canc.CanWatch | None = None
+        self._alerts: ca.AlertWatch | None = None  # CTRE alerts on the SystemCore server (newer robot code)
+        self.can_list: list[str] | None = None
         self.motor_list: list[str] | None = None
 
         # --- config row: pick the checks file right here (recent files + Browse), not only in Settings
@@ -408,6 +413,7 @@ class PitTab(QWidget):
             self.stop_recording()
         self._camera_stop()  # streams, camera recorder, discovery subscription
         self._motor_stop()  # motor fault recorder, discovery subscription
+        self._can_stop()  # CAN bus recorder, discovery subscription
         self._step_unsubscribe()
 
     # ------------------------------------------------------------ recording
@@ -444,6 +450,7 @@ class PitTab(QWidget):
         self._fill_tree()
         self._camera_start()
         self._motor_start()
+        self._can_start()
         self.rec_source = "live"
         self.btn_rec.setText("■  Stop && analyze")
         self.btn_file.setEnabled(False)
@@ -459,6 +466,7 @@ class PitTab(QWidget):
         self.rec = self.recorder.snapshot()
         self.rec.update(self._camera_stop())
         self.rec.update(self._motor_stop())
+        self.rec.update(self._can_stop())
         self.recorder = None
         self.btn_rec.setText(REC_TEXT)
         self.btn_file.setEnabled(True)
@@ -478,11 +486,13 @@ class PitTab(QWidget):
             return
         self._camera_tick()
         self._motor_tick()
+        self._can_tick()
         self.rec = self.recorder.snapshot()
         if self._cam_rec is not None:
             self.rec.update(self._cam_rec.snapshot())
-        if self._motors is not None:
-            self.rec.update(self._motors.snapshot())
+        for w in (self._motors, self._alerts, self._can):
+            if w is not None:
+                self.rec.update(w.snapshot())
         n = sum(len(v) for v in self.rec.values())
         t = self.recorder.now() - self.recorder.t_start_us / 1e6
         silent = [
@@ -636,6 +646,10 @@ class PitTab(QWidget):
             return
         self._motors = mc.MotorWatch(self.ctx.nt, self.cfg.motors)
         self._motors.start(self.recorder.t_start_us / 1e6)
+        sysr = self.ctx.system
+        if sysr is not None and sysr.nt.connected:
+            self._alerts = ca.AlertWatch(sysr.nt, self.ctx.nt)
+            self._alerts.start(self.recorder.t_start_us / 1e6)
 
     def _motor_tick(self):
         if self._motors is None:
@@ -643,13 +657,21 @@ class PitTab(QWidget):
         line = self._motors.tick()
         if line:
             self.motor_list = self._motors.motors
+            if not (self._alerts is not None and self._alerts.devices and not self.motor_list):
+                self.ctx.log(line)
+        if self._alerts is not None and (line := self._alerts.tick()):
             self.ctx.log(line)
 
     def _motor_stop(self) -> dict:
-        """Stops the motor fault recorder and its discovery subscription; returns its recording."""
+        """Stops the motor fault recorder, its discovery subscription and the CTRE alert subscription;
+        returns their recording."""
+        data = {}
+        if self._alerts is not None:
+            self._alerts.tick()  # the last changes
+            data.update(self._alerts.stop())
         if self._motors is None:
-            return {}
-        data = self._motors.stop()
+            return data
+        data.update(self._motors.stop())
         self.motor_list = self._motors.motors
         return data
 
@@ -657,6 +679,16 @@ class PitTab(QWidget):
         cfg = self.cfg.motors
         if not cfg.enabled:
             return []
+        t_end = data_end if data_end is not None else max((s[-1][0] for s in self.rec.values() if s), default=0.0)
+        # newer robot code: CTRE's alerts (SystemCore server); older: HOT/Motors/<name>/Faults
+        if self.rec_source == "live" and self._alerts is not None:
+            if self._alerts.devices:
+                return ca.analyze_alerts(cfg, self.rec, self._alerts.devices, self._alerts.t0, t_end, final)
+            if self._alerts.devices is None and self.motor_list is None and not final:
+                return ca.analyze_alerts(cfg, self.rec, None, self._alerts.t0, t_end, final)
+        elif self.rec_source != "live" and (devs := ca.devices_in_recording(self.rec)):
+            t0 = min(s[0][0] for k, s in self.rec.items() if k.startswith(ca.ROOT + "/") and s)
+            return ca.analyze_alerts(cfg, self.rec, devs, t0, t_end, final)
         if self.rec_source == "live":
             motors = self.motor_list
             t0 = self._motors.t0 if self._motors is not None else 0.0
@@ -668,6 +700,48 @@ class PitTab(QWidget):
             t0 = min(s[0][0] for k, s in self.rec.items() if k.startswith(mc.ROOT + "/") and s)
         t1 = data_end if data_end is not None else max((s[-1][0] for s in self.rec.values() if s), default=t0)
         return mc.analyze_motors(cfg, self.rec, motors, t0, t1, final)
+
+    # ------------------------------------------------------------ CAN bus checks
+    def _can_start(self):
+        """Recording started: look for the robot's CAN buses (HOT/CAN/<bus>/..., topics only)."""
+        self._can_stop()
+        self.can_list = None
+        if self.cfg is None or not self.cfg.can.enabled:
+            return
+        self._can = canc.CanWatch(self.ctx.nt, self.cfg.can)
+        self._can.start(self.recorder.t_start_us / 1e6)
+
+    def _can_tick(self):
+        if self._can is None:
+            return
+        line = self._can.tick()
+        if line:
+            self.can_list = self._can.motors
+            self.ctx.log(line)
+
+    def _can_stop(self) -> dict:
+        """Stops the CAN bus recorder and its discovery subscription; returns its recording."""
+        if self._can is None:
+            return {}
+        data = self._can.stop()
+        self.can_list = self._can.motors
+        return data
+
+    def _can_results(self, final: bool, data_end: float | None) -> list[an.CheckResult]:
+        cfg = self.cfg.can
+        if not cfg.enabled:
+            return []
+        if self.rec_source == "live":
+            buses = self.can_list
+            t0 = self._can.t0 if self._can is not None else 0.0
+        else:  # a saved recording or robot log: only if it has CAN data
+            buses = canc.buses_in_recording(self.rec)
+            if not buses:
+                return []
+            buses = sorted(set(buses) | set(cfg.expect))
+            t0 = min(s[0][0] for k, s in self.rec.items() if k.startswith(canc.ROOT + "/") and s)
+        t1 = data_end if data_end is not None else max((s[-1][0] for s in self.rec.values() if s), default=t0)
+        return canc.analyze_can(cfg, self.rec, buses, t0, t1, final)
 
     def _camera_results(self, final: bool, data_end: float | None) -> list[an.CheckResult]:
         cfg = self.cfg.cameras
@@ -719,6 +793,7 @@ class PitTab(QWidget):
             return
         self.results = an.analyze(self.cfg, self.rec, data_end=data_end, final=final, grace=LIVE_GRACE_S)
         self.results += self._motor_results(final, data_end)
+        self.results += self._can_results(final, data_end)
         self.results += self._camera_results(final, data_end)
         self._fill_tree()
         self._update_hint(final)
@@ -778,12 +853,14 @@ class PitTab(QWidget):
             rows.append((c.start_step or "–", c.name, i, name))
         flush(None)
         n = len(self.cfg.checks)
-        extra = self.results[n:]  # motor faults, then cameras
+        extra = self.results[n:]  # motor faults, CAN bus, then cameras
         if extra:
             rows += [("–", r.check.name, n + k, "") for k, r in enumerate(extra)]
             return rows
         if self.cfg.motors.enabled:
             rows.append(("–", mc.NAME, None, ""))
+        if self.cfg.can.enabled:
+            rows.append(("–", canc.NAME, None, ""))
         if self.cfg.cameras.enabled:
             names = [f"Camera {c}" for c in self.cfg.cameras.expect] or ["Cameras"]
             rows += [("–", name, None, "") for name in names + [cc.JETSON_NAME]]
