@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from hotwire import dslogs, folders, logsync, sshconn
+from hotwire import dslogs, folders, jetsonjournal, logsync, sshconn
 from hotwire.ui.common import Job, status_color
 
 AUTO_RECHECK_S = 60  # while allowed, look for new files this often
@@ -74,6 +74,10 @@ class LogsTab(QWidget):
         self._auto_pending = False
         self.ds_job: Job | None = None
         self._last_ds = 0.0
+        self.journal_job: Job | None = None
+        self.journal_done = jetsonjournal.Done()
+        self._last_journal = 0.0
+        self._journal_err = ""  # last auto-mode problem, logged once
 
         top = QHBoxLayout()
         top.addWidget(QLabel("Device:"))
@@ -160,6 +164,14 @@ class LogsTab(QWidget):
         )
         self.btn_ds.clicked.connect(lambda: self.copy_ds_logs(manual=True))
         btns.addWidget(self.btn_ds)
+        self.btn_journal = QPushButton("Copy Jetson journal")
+        self.btn_journal.setToolTip(
+            "Copy the Jetson's system journal, one file per finished boot, into <save>\\<Jetson>\\journal\n"
+            "(kernel + HOTVision as text, and the full journal). Auto mode does this too (Settings).\n"
+            "Read-only: nothing is deleted on the Jetson."
+        )
+        self.btn_journal.clicked.connect(lambda: self.pull_journal(manual=True))
+        btns.addWidget(self.btn_journal)
         self.progress = QProgressBar()
         self.progress.setVisible(False)
         self.status = QLabel("")
@@ -265,6 +277,80 @@ class LogsTab(QWidget):
     # ------------------------------------------------------------ auto
     def _on_robot_connected(self):
         self._auto_pending = True  # tether just plugged in / robot booted
+        self._last_journal = 0.0
+
+    # ------------------------------------------------------------ Jetson journal
+    def jetson_device(self):
+        return next((d for d in self.ctx.settings.devices if d.kind == "jetson"), None)
+
+    def pull_journal(self, manual: bool = False):
+        """Copies the Jetson's finished boots that aren't on the laptop yet (jetsonjournal.py)."""
+        if self.journal_job is not None:
+            return
+        dev = self.jetson_device()
+        if dev is None:
+            if manual:
+                QMessageBox.information(self, "Jetson journal", "There's no Jetson in Settings → Devices.")
+            return
+        if manual:
+            if not self._manual_gate():
+                return
+        elif not self.ctx.gate(manual=False).allowed:
+            return
+        self._last_journal = time.time()
+        s, ctx = self.ctx.settings, self.ctx
+        event = s.event()  # the folder in use when the copy started
+        done_list = self.journal_done
+
+        def still_allowed():
+            return ctx.gate(manual=manual).allowed  # downloads: not while enabled or on the field
+
+        def work(job):
+            with sshconn.connect(dev, s) as conn:
+                return jetsonjournal.pull(
+                    conn, dev, s.save_folder, done_list, event, job.cancel, still_allowed,
+                    lambda name, n: job.progress.emit((name, n)),
+                )
+
+        def on_progress(p):
+            if self.job is None:
+                self.status.setText(f"Jetson journal: {p[0]}  {_size(p[1])}")
+
+        def on_done(r):
+            self.journal_job = None
+            self.btn_journal.setEnabled(True)
+            boots = len(r.copied) // 2
+            if boots:
+                ctx.log(f"Jetson journal: {boots} boot(s) copied to {folders.base(s.save_folder, dev.name, event) / jetsonjournal.FOLDER}")
+            if r.note and (manual or r.note != self._journal_err):
+                ctx.log(f"Jetson journal: {r.note}")
+            self._journal_err = r.note
+            if manual or boots:
+                msg = f"Jetson journal: {boots} boot(s) copied" if boots else "Jetson journal: up to date"
+                if r.note:
+                    msg = f"Jetson journal: {r.note}"
+                elif r.skipped_current:
+                    msg += " (the current boot is copied after the next reboot)"
+                self.status.setText(msg)
+
+        def on_fail(err):
+            self.journal_job = None
+            self.btn_journal.setEnabled(True)
+            first = err.splitlines()[0][:200]
+            if manual or first != self._journal_err:
+                ctx.log(f"Jetson journal: {first}")
+            self._journal_err = first
+            if manual:
+                self.status.setText(f"Jetson journal: {first}")
+
+        self.btn_journal.setEnabled(False)
+        self.journal_job = Job(work).start(on_done, on_fail, on_progress)
+
+    def shutdown(self):
+        """Quitting: stop the log sync and the journal copy (their SSH sessions close with them)."""
+        for j in (self.job, self.journal_job):
+            if j is not None:
+                j.cancel.set()
 
     # ------------------------------------------------------------ Driver Station logs
     def copy_ds_logs(self, manual: bool = False):
@@ -310,6 +396,9 @@ class LogsTab(QWidget):
     def _auto_tick(self):
         if self.rb_auto.isChecked() and time.time() - self._last_ds > AUTO_RECHECK_S:
             self.copy_ds_logs()
+        if (self.rb_auto.isChecked() and self.ctx.settings.jetson_journal
+                and time.time() - self._last_journal > AUTO_RECHECK_S):
+            self.pull_journal()
         if not self.rb_auto.isChecked() or self.job is not None:
             return
         dev = self.device()

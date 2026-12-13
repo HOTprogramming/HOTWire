@@ -2,8 +2,10 @@
 
 Pit laptop tool for FRC Team 67. Plug into the robot and HOTWire:
 
-- **Logs**: downloads the robot's `.wpilog` / `.hoot` logs, checks each copy against the robot's SHA-256, then deletes it from the robot. Match logs go to `<save>/<device>/<EVENT>/<MATCH>/` with their `.hoot`, Driver Station log and the last pit test. Tick **Event folder** at a competition to save everything under `<save>/<event>/`.
+- **Logs**: downloads the robot's `.wpilog` / `.hoot` logs, checks each copy against the robot's SHA-256, then deletes it from the robot. Match logs go to `<save>/<device>/<EVENT>/<MATCH>/` with their `.hoot`, Driver Station log and the last pit test. In Auto mode it also copies the Jetson's system journal, one file per finished boot (`<save>/Jetson/journal/`; needs HOTVision's `deploy/setup_journal.sh` once). Tick **Event folder** at a competition to save everything under `<save>/<event>/`.
 - **Pit Test**: records robot signals while the robot runs its pit test and grades each step from a YAML checks file (current, charge, speed, position). Also checks cameras, the Jetson, motor faults (CTRE alerts) and CAN buses. **Learn limits from this run** suggests limits from a good robot.
+- **Analysis**: what went wrong in a match, from the saved robot log and the Driver Station log next to it: battery, radio link, robot code, errors, CAN use, alerts, each camera, Jetson / HOTVision. PASS / WARN / FAIL per check with match times; the report is saved next to the log (`<log>.analysis.txt`). Shows the newest log, or pick a folder or log.
+- **Pre-match**: on the Driver Station laptop, green / red tiles for robot code, Driver Station, the selected auto, battery, motors and encoders (CTRE alerts), CAN, SystemCore, joysticks, Jetson and each camera, plus live views of every camera. Works with the FMS attached (read-only; the streams count against the field bandwidth) and stops by itself when the match starts. Click the big green READY box to close HOTWire. Settings: joysticks needed, minimum battery, cameras to check.
 - **Energy**: battery energy per subsystem in a match, from the robot's `Energy/*` meters.
 - **Signals**: live plots of robot NetworkTables, or a `.wpilog` / recording file.
 - **Cameras**: HOTVision streams with picture checks, and camera tuning (one spot or several spots on the field) with Keep / Undo and backups.
@@ -14,7 +16,7 @@ Pit laptop tool for FRC Team 67. Plug into the robot and HOTWire:
 
 | Robot state | HOTWire |
 |---|---|
-| FMS attached | Nothing but reading the robot state |
+| FMS attached | Nothing but reading the robot state, except the Pre-match tab (read-only NT and camera streams until the match starts) |
 | Enabled | No downloads or deletes |
 | Unknown | Auto waits; manual actions ask "are you in the pits?" |
 

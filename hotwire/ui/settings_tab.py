@@ -197,9 +197,16 @@ class SettingsTab(QWidget):
         self.sys_server = QCheckBox("Read the SystemCore's own status (port 6810; restart to apply)")
         self.sys_server.setToolTip("Robot state, battery, disk and health even when robot code isn't running")
         self.sys_server.setChecked(s.system_server)
+        self.journal = QCheckBox("Copy the Jetson's system journal, one file per boot (Auto mode)")
+        self.journal.setToolTip(
+            "Finished boots only (the current one is still being written). Needs HOTVision's\n"
+            "deploy/setup_journal.sh on the Jetson once. Read-only: nothing is deleted on the Jetson."
+        )
+        self.journal.setChecked(s.jetson_journal)
         checks = QGridLayout()
         for i, cb in enumerate(
-            (self.del_after, self.match_only, self.start_min, self.snap_on_connect, self.copy_ds, self.sys_server)
+            (self.del_after, self.match_only, self.start_min, self.snap_on_connect, self.copy_ds, self.sys_server,
+             self.journal)
         ):
             checks.addWidget(cb, i // 2, i % 2)
         grid.addLayout(checks, 6, 0, 1, 4)
@@ -212,6 +219,24 @@ class SettingsTab(QWidget):
         self.ds_days.setValue(s.ds_log_days)
         self.ds_days.setSuffix(" days")
         pair(7, 1, "Copy DS logs from the last:", self.ds_days)
+
+        self.pm_joy = QSpinBox()
+        self.pm_joy.setRange(0, 6)
+        self.pm_joy.setValue(s.prematch_joysticks)
+        self.pm_joy.setToolTip("Pre-match: how many controllers must be plugged into this laptop")
+        pair(8, 0, "Pre-match joysticks:", self.pm_joy)
+        self.pm_batt = QDoubleSpinBox()
+        self.pm_batt.setRange(10.0, 14.0)
+        self.pm_batt.setDecimals(1)
+        self.pm_batt.setSingleStep(0.1)
+        self.pm_batt.setValue(s.prematch_battery_v)
+        self.pm_batt.setSuffix(" V")
+        self.pm_batt.setToolTip("Pre-match: the battery (robot disabled) must be at least this")
+        pair(8, 1, "Pre-match battery at least:", self.pm_batt)
+        self.pm_cams = QLineEdit(s.prematch_cameras)
+        self.pm_cams.setPlaceholderText("(empty = every camera HOTVision has)")
+        self.pm_cams.setToolTip("Pre-match: the cameras that must be streaming, e.g. FRONT, LEFT, BACK_LEFT, BACK_RIGHT")
+        pair(9, 0, "Pre-match cameras:", self.pm_cams)
 
         d = QGroupBox("Devices")
         dl = QVBoxLayout(d)
@@ -269,13 +294,14 @@ class SettingsTab(QWidget):
 
         self._dirty = False
         self._saved_state = self._form_state()
-        for w in (self.save_folder, self.pit_config, self.batt_topic, self.key_path, self.ds_dir):
+        for w in (self.save_folder, self.pit_config, self.batt_topic, self.key_path, self.ds_dir, self.pm_cams):
             w.textChanged.connect(self._check_dirty)
-        for w in (self.poll, self.speed, self.in_use, self.sharp, self.ds_days):
+        for w in (self.poll, self.speed, self.in_use, self.sharp, self.ds_days, self.pm_joy, self.pm_batt):
             w.valueChanged.connect(self._check_dirty)
         for w in (self.nt_dev, self.nt_backend):
             w.currentIndexChanged.connect(self._check_dirty)
-        for w in (self.del_after, self.match_only, self.start_min, self.snap_on_connect, self.copy_ds, self.sys_server):
+        for w in (self.del_after, self.match_only, self.start_min, self.snap_on_connect, self.copy_ds, self.sys_server,
+                  self.journal):
             w.toggled.connect(self._check_dirty)
         ctx.settings_changed.connect(self._sync_pit_config)
 
@@ -298,8 +324,12 @@ class SettingsTab(QWidget):
             self.snap_on_connect.isChecked(),
             self.copy_ds.isChecked(),
             self.sys_server.isChecked(),
+            self.journal.isChecked(),
             self.ds_dir.text().strip(),
             self.ds_days.value(),
+            self.pm_joy.value(),
+            round(self.pm_batt.value(), 1),
+            self.pm_cams.text().strip(),
             repr([_asdict(x) for x in self.devices]),
         )
 
@@ -344,8 +374,12 @@ class SettingsTab(QWidget):
         self.snap_on_connect.setChecked(s.jetson_snapshot_on_connect)
         self.copy_ds.setChecked(s.copy_ds_logs)
         self.sys_server.setChecked(s.system_server)
+        self.journal.setChecked(s.jetson_journal)
         self.ds_dir.setText(s.ds_log_dir)
         self.ds_days.setValue(s.ds_log_days)
+        self.pm_joy.setValue(s.prematch_joysticks)
+        self.pm_batt.setValue(s.prematch_battery_v)
+        self.pm_cams.setText(s.prematch_cameras)
         self.devices = [Device.from_dict(_asdict(x)) for x in s.devices]
         self.nt_dev.setCurrentText(s.nt_device)
         self._fill_devices()
@@ -482,8 +516,12 @@ class SettingsTab(QWidget):
         if self.sys_server.isChecked() != s.system_server and not quiet:
             QMessageBox.information(self, "Restart needed", "The SystemCore status setting applies after you restart HOTWire.")
         s.system_server = self.sys_server.isChecked()
+        s.jetson_journal = self.journal.isChecked()
         s.ds_log_dir = self.ds_dir.text().strip()
         s.ds_log_days = self.ds_days.value()
+        s.prematch_joysticks = self.pm_joy.value()
+        s.prematch_battery_v = round(self.pm_batt.value(), 1)
+        s.prematch_cameras = self.pm_cams.text().strip()
         s.stream_sharpness_min = self.sharp.value()
         s.nt_device = self.nt_dev.currentText()
         new_backend = self.nt_backend.currentData()

@@ -102,6 +102,38 @@ class Connection:
         e = err.read().decode("utf-8", "replace")
         return out.channel.recv_exit_status(), o, e
 
+    def run_to_file(self, cmd: str, dest: Path, cancel=None, progress=None, header: str = "", timeout: float = 60.0):
+        """Run cmd and write its stdout (bytes) to dest as it arrives, after `header`. Returns
+        (exit code, stderr). Stops early (exit code -1) when the cancel Event is set."""
+        t = self.client.get_transport()
+        if t is None:
+            raise SSHError("SSH transport closed")
+        chan = t.open_session(timeout=CONNECT_TIMEOUT)
+        chan.settimeout(timeout)  # no data for this long = stuck
+        err = bytearray()
+        try:
+            chan.exec_command(cmd)
+            n = 0
+            with open(dest, "wb") as f:
+                f.write(header.encode("utf-8"))
+                while True:
+                    if cancel is not None and cancel.is_set():
+                        return -1, "cancelled"
+                    while chan.recv_stderr_ready():
+                        err += chan.recv_stderr(65536)
+                    data = chan.recv(65536)
+                    if not data:
+                        break
+                    f.write(data)
+                    n += len(data)
+                    if progress:
+                        progress(n)
+            while chan.recv_stderr_ready():
+                err += chan.recv_stderr(65536)
+            return chan.recv_exit_status(), err.decode("utf-8", "replace")
+        finally:
+            chan.close()
+
     def open_tcp(self, host: str, port: int):
         """Open a TCP channel *from this device* to host:port (for jumps/streams)."""
         t = self.client.get_transport()

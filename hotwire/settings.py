@@ -115,6 +115,12 @@ class Settings:
     copy_ds_logs: bool = True
     ds_log_dir: str = r"C:\Users\Public\Documents\FIRSTDriverStation\Logs"
     ds_log_days: int = 14  # only DS logs from the last N days
+    # Copy the Jetson's system journal, one file per finished boot (jetsonjournal.py), in Auto mode.
+    jetson_journal: bool = True
+    # Pre-match tab (prematch.py): what 'ready' needs
+    prematch_joysticks: int = 2  # controllers plugged into this laptop
+    prematch_cameras: str = ""  # comma-separated HOTVision cameras; empty = every camera HOTVision has
+    prematch_battery_v: float = 12.5  # resting battery voltage at least this
     # Read the SystemCore's own NT server (state, battery, disk, health without robot code).
     system_server: bool = True
     system_port: int = 6810

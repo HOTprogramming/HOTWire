@@ -26,6 +26,7 @@ def read_wpilog(
     string_topics: list[str] | None = None,
     raw_topics: list[str] | None = None,
     wanted_prefixes: list[str] | None = None,
+    string_prefixes: list[str] | None = None,
 ):
     """Return ({topic: [(t_seconds, value)]}, {topic: type}) for numeric entries.
 
@@ -33,6 +34,7 @@ def read_wpilog(
     raw_topics: entries of any type to read as raw bytes, e.g. "DS:controlWord" (struct:ControlWord).
     wanted_prefixes: numeric entries whose topic starts with one of these are read too
     (e.g. "/Energy/" for every energy meter the robot logs, without knowing their names).
+    string_prefixes: the same for string entries (e.g. every alert's text).
 
     wanted_topics: NT topic names (with or without leading '/'). None = all numeric.
     metadata: if given, filled with {topic: entry metadata string} (for NT entries
@@ -50,6 +52,7 @@ def read_wpilog(
     strings = {norm(t) for t in string_topics} if string_topics else set()
     raws = {norm(t) for t in raw_topics} if raw_topics else set()
     prefixes = tuple(norm(p) for p in wanted_prefixes) if wanted_prefixes else ()
+    sprefixes = tuple(norm(p) for p in string_prefixes) if string_prefixes else ()
 
     entries: dict[int, tuple[str, str]] = {}  # id -> (topic, type)
     out: dict[str, list[tuple[float, float]]] = {}
@@ -88,7 +91,8 @@ def read_wpilog(
                 numeric_ok = typ in NUMERIC and (
                     wanted is None or topic in wanted or (prefixes and topic.startswith(prefixes))
                 )
-                if numeric_ok or (typ == "string" and topic in strings) or topic in raws:
+                string_ok = typ == "string" and (topic in strings or (sprefixes and topic.startswith(sprefixes)))
+                if numeric_ok or string_ok or topic in raws:
                     if topic in raws:
                         typ = "raw:" + typ
                     entries[new_id] = (topic, typ)

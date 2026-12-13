@@ -28,7 +28,9 @@ from hotwire.settings import Settings
 from hotwire.ui.cameras_tab import CamerasTab
 from hotwire.ui.common import STATUS_COLORS, badge_style, make_icon
 from hotwire.ui.context import AppContext
+from hotwire.ui.analysis_tab import AnalysisTab
 from hotwire.ui.energy_tab import EnergyTab
+from hotwire.ui.prematch_tab import PrematchTab
 from hotwire.ui.jetson_tab import JetsonTab
 from hotwire.ui.logs_tab import LogsTab
 from hotwire.ui.pit_tab import PitTab
@@ -69,7 +71,9 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.logs_tab = LogsTab(ctx)
         self.pit_tab = PitTab(ctx)
+        self.prematch_tab = PrematchTab(ctx)
         self.energy_tab = EnergyTab(ctx)
+        self.analysis_tab = AnalysisTab(ctx)
         self.signals_tab = SignalsTab(ctx)
         self.cams_tab = CamerasTab(ctx)
         self.jetson_tab = JetsonTab(ctx)
@@ -80,6 +84,8 @@ class MainWindow(QMainWindow):
         for tab, name in (
             (self.logs_tab, "Logs"),
             (self.pit_tab, "Pit Test"),
+            (self.prematch_tab, "Pre-match"),
+            (self.analysis_tab, "Analysis"),
             (self.energy_tab, "Energy"),
             (self.signals_tab, "Signals"),
             (self.cams_tab, "Cameras"),
@@ -93,6 +99,8 @@ class MainWindow(QMainWindow):
             self._tab_pages[tab] = page
             self.tabs.addTab(page, name)
         self.settings_tab.dirty_changed.connect(self._show_settings_dirty)
+        self.prematch_tab.close_requested.connect(lambda: self.quit())
+        self._was_fms = False
 
         self.activity = QPlainTextEdit()
         self.activity.setReadOnly(True)
@@ -139,6 +147,9 @@ class MainWindow(QMainWindow):
     def _tick(self):
         s = self.ctx.settings
         st = self.ctx.update_state()
+        if st.fms_attached and not self._was_fms and not self.prematch_tab.match_running:
+            self.show_tab(self.prematch_tab)  # on the field: the Pre-match tab is the one that still works
+        self._was_fms = st.fms_attached
         if not st.nt_connected:
             text, color = st.label, STATUS_COLORS["pending"]
         elif not st.known:
@@ -204,6 +215,7 @@ class MainWindow(QMainWindow):
     def changeEvent(self, e):
         if e.type() == QEvent.Type.WindowStateChange:
             self.cams_tab.window_minimized(self.isMinimized())
+            self.prematch_tab.window_minimized(self.isMinimized())
         super().changeEvent(e)
 
     def show_normal(self):
@@ -257,9 +269,12 @@ class MainWindow(QMainWindow):
         # close camera streams (HOTVision stops encoding) and stop camera tuning; settings
         # that weren't kept are put back (camtune pending file)
         self.cams_tab.shutdown()
+        self.prematch_tab.shutdown()  # its streams and subscriptions
         self.signals_tab.shutdown()
         self.energy_tab.shutdown()
+        self.analysis_tab.shutdown()
         self.pit_tab.shutdown()  # recording and the pit step subscription
+        self.logs_tab.shutdown()  # log sync and the Jetson journal copy
         self.ctx.stop_nt()
         self.tray.hide()
 

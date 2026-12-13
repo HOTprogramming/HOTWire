@@ -14,10 +14,11 @@ See `README.md` for what users see. Module docstrings hold the details.
    - Enabled → no downloads or deletes (`transfer=True`).
    - Unknown → auto does nothing; manual actions ask "are you in the pits?".
    - No manual lock (don't add one back). Long-running work re-checks the gate (`LogsTab._start_sync.still_allowed`).
+   - **Exception: the Pre-match tab** (`prematch.py`, `ui/prematch_tab.py`, approved by the user): HOTWire runs on the Driver Station laptop, and while this tab is visible it keeps its own read-only NT subscriptions (robot code's server and the SystemCore's) and streams every camera's overlay stream, also with the FMS attached. No SSH (Jetson "via" addresses are skipped). Cameras come from `/HOTVision/<cam>/connected` on NT, or, when NT has none (robot code not running), from HOTVision's `GET /api/cameras` (plain HTTP, every 5 s). Once a match starts (enabled + FMS attached) it stops everything and stays idle until the FMS is gone. When the FMS attaches, the app switches to this tab. The tech closes HOTWire with the READY box (only when READY) or the X.
 2. **Delete only after verification** (`logsync.sync_file`): local SHA-256 must equal `sha256sum` on the robot. No robot hash → never auto-delete. Mismatch → discard the local copy.
 3. **Never touch the file being written**: `in_use` = modified within `in_use_seconds` by the **robot's clock** (`date +%s`).
 4. **Passwords are never stored**: `sshconn.install_key` uses one once.
-5. **Streams stop** when the Cameras tab is hidden, the window is minimized, the gate fails or the app quits. Use the overlay stream `/stream/<cam>/<pipeline>` (~30 fps cap), never `/raw`. The pit camera check streams for `STREAM_S` (4 s) only.
+5. **Streams stop** when the Cameras tab is hidden, the window is minimized, the gate fails or the app quits (Pre-match tab: hidden, minimized, match started, quit; see rule 1). Use the overlay stream `/stream/<cam>/<pipeline>` (~30 fps cap), never `/raw`. The pit camera check streams for `STREAM_S` (4 s) only.
 6. **HOTWire never publishes to NetworkTables.**
 7. **Quitting leaves nothing behind**: `MainWindow._shutdown()` stops every stream, subscription, recorder, watcher (`AlertWatch`, `CanWatch`, camera check), SSH session and background loop, then the NT client. Any new one must be stopped there. Robot-side state may only come from connections that disappear with the process.
    **Exception: camera tuning** (`camtune.py`, `camspots.py`): HOTVision saves every settings POST, so the old settings go to `<data dir>/camera_tune_pending.json` first. Undo, Stop, failure, gate failure, hiding the tab, minimizing and quitting (`CamerasTab.shutdown()`) put them back; after a crash `_recovery_check` offers to. Tuning and Apply need `gate(manual=True, transfer=True)`; restoring needs `transfer=False`.
@@ -42,6 +43,10 @@ hotwire/
   dslogs.py         copy Driver Station logs and pit runs next to robot logs (local only)
   folders.py        save layout, event folder
   jetson.py         snapshots, live health, save_setup (pit run)
+  prematch.py       pre-match readiness tiles (Pre-match tab), graded from live NT values
+  joysticks.py      controllers on this laptop (Windows winmm, no extra DLL)
+  jetsonjournal.py  Jetson system journal, one file per finished boot (read-only on the Jetson)
+  loganalysis.py    offline match analysis from a robot .wpilog + its DS log (Analysis tab)
   streams.py        TcpLink, HTTP helpers, StreamReader (MJPEG + picture quality)
   energy.py         per-part energy from Energy/* meters
   camtune.py        one-spot camera tuning (TuneRun, score, PendingStore)
@@ -65,6 +70,8 @@ examples/           pit checks for the 2026 and 2027 robots
   - Motor faults (`ctre_alerts.py`): CTRE alerts on port 6810, `/Netcomm/Alerts/CTRE/<level>/<Device> <id> ("<bus>") <Kind>/{active,text}`. Graded by kind: `IsConnected` (on = not connected) and `Fault_*` fail, the rest warn. `motors: names:` maps `Talon FX 16 (RF)` to robot names. `AlertWatch` timestamps changes with the robot code server's clock.
   - CAN bus (`canbus.py`): `/HOT/CAN/<bus>/...`. Use > 70 %, ErrorCount or BusOffCount rising, State not `ErrorActive` fail; TxFull rising and Status not `OK` warn.
   - Cameras (`pitcheck/cameras.py`): cameras with a `/HOTVision/<cam>/connected` topic; NT values plus 4 s of overlay stream each.
+- **Jetson journal** (`jetsonjournal.py`): `journalctl --list-boots`, then each finished boot (never the current one) as `journal/boot_<nnn>_<id8>.journal.gz` (`-o export`) + `.txt`, numbered in boot order (the Jetson clock is wrong). Done boots in `<data dir>/jetson_journal.json`. Downloads, so `gate(transfer=True)`, re-checked during the copy. Never deletes on the Jetson.
+- **Log analysis** (`loganalysis.py`): local files only, no gate. Robot log (`NT:/HOTVision/...`, `DS:controlWord`) + `ds/FIRST_DS_*.wpilog` within 30 s (`/DS:/Dscomm/...`: ControlData, Battery, HasTcpConn, LostPackets, WatchdogNotFed, ErrorInfo, CanBusUtilizations, Alerts). Times are from the first enable; problems while enabled fail, while disabled warn. Saved as `<log>.analysis.json` (cache, `ANALYSIS_VERSION`) and `.analysis.txt`. Bump `ANALYSIS_VERSION` when a check changes.
 - **Energy** (`energy.py`): every `Energy/*` amp-hour meter in the log; only enabled time counts (`DS:controlWord`). Summaries cached as `<log>.energy.json`. Local files only, no gate.
 - **SystemCore OS server** (port 6810): `/Netcomm/Control/ControlData` field 5 ControlWord: bit 0 enabled, bits 1-2 mode, bit 3 e-stop, bit 4 FMS (not yet seen with a real FMS, so it only adds the lock), bit 5 DS attached. Used when robot code's state is unknown. Battery from `/sys/battery`.
 - **Saved files**: FMS match logs (and their `.hoot`, matched by start time, `ds/` and `pit/`) go to `<save>/<device>/<EVENT>/<MATCH>/`, others to `<save>/<device>/<UTC date>/<relative path>`. With the event folder on, everything goes to `<save>/<event>/` (`<MATCH>/`, `misc/<date>/`, `PitTests/`, `snapshots/`, `camera_settings/`). Pit runs: `PitTests/<stamp>/{recording.csv, report.txt, report.json, pit_checks.yaml, jetson/}`. DS logs are copied, never moved or deleted. Saved files are never moved.

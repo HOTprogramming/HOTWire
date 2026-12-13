@@ -37,6 +37,9 @@ TOPICS = {
     "/DriverStation/EventName": "string",
     "/DriverStation/MatchNumber": "int",
     "/DriverStation/MatchType": "int",
+    "/DriverStation/OpMode": "string",  # the selected opmode's name
+    "/FMSInfo/IsRedAlliance": "boolean",
+    "/FMSInfo/StationNumber": "int",
     "/HOT/Intake/Extend/IntakeExtendPosition": "double",
     "/HOT/Intake/Extend/IntakeExtendSupply Current": "double",
     "/HOT/Intake/Roller/IntakeRollerVelocity": "double",
@@ -557,6 +560,7 @@ def main():
     ap.add_argument("--web-port", type=int, default=0, help="also run a fake HOTVision web API (camera settings, streams)")
     ap.add_argument("--fms", action="store_true", help="pretend the FMS is attached")
     ap.add_argument("--enabled", action="store_true", help="pretend the robot is enabled")
+    ap.add_argument("--auto", action="store_true", help="the Driver Station is in Auto (opmode 'Drive and Intake')")
     ap.add_argument("--system", action="store_true", help="be the SystemCore OS server (port 6810) instead")
     ap.add_argument("--no-code", action="store_true", help="--system: robot code isn't running")
     ap.add_argument("--pit-status", action="store_true", help="hold-to-run pit test: also publish HOT/Pit/State, Steps, Held, ...")
@@ -575,7 +579,8 @@ def main():
         for name, typ in PIT_STATUS_TOPICS.items():
             TOPICS[name] = typ
             IDS.setdefault(name, max(IDS.values()) + 1)
-    word = control_word(args.enabled, args.fms, mode=2 if args.fms else 3)
+    mode = 1 if args.auto else 2 if args.fms else 3
+    word = control_word(args.enabled, args.fms, mode=mode)
     state = {"clients": [], "values": {}}
     state["values"].update(
         {
@@ -583,6 +588,9 @@ def main():
             "/DriverStation/EventName": "TEST" if args.fms else "",
             "/DriverStation/MatchNumber": 12 if args.fms else 0,
             "/DriverStation/MatchType": 2 if args.fms else 0,
+            "/DriverStation/OpMode": "Drive and Intake" if args.auto else "Teleop",
+            "/FMSInfo/IsRedAlliance": True,
+            "/FMSInfo/StationNumber": 2 if args.fms else 0,
         }
     )
     srv = socket.socket()
@@ -695,7 +703,7 @@ def system_main(args):
     IDS.clear()
     IDS.update({name: i + 1 for i, name in enumerate(TOPICS)})
     vals = {
-        "/Netcomm/Control/ControlData": control_data(args.enabled, args.fms, mode=2 if args.fms else 3),
+        "/Netcomm/Control/ControlData": control_data(args.enabled, args.fms, mode=1 if args.auto else 2 if args.fms else 3),
         "/Netcomm/Status/HasUserCode": not args.no_code,
         "/sys/battery": 11.55,
         "/sys/storageavail": 4_649_603_072,
