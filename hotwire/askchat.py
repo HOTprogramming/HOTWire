@@ -133,6 +133,21 @@ def hotwire_checkout() -> Path | None:
     return root if (root / ".git").exists() else None
 
 
+def hotwire_repo(code_folders: str = "") -> Path | None:
+    """A HOTWire checkout to run /analyze-match in: the one this code runs from, else (in the
+    .exe) one under the code folders. The skill and its commands live in that repo."""
+    co = hotwire_checkout()
+    if co is not None:
+        return co
+    roots = code_roots(code_folders)
+    repos = git_repos(roots)
+    found = find_named(repos, "HOTWire")
+    if found is None:
+        # a robot repo picked directly as the code folder: look next to it too
+        found = find_named(git_repos([r.parent for r in roots if (r / ".git").exists()], depth=1), "HOTWire")
+    return found if found is not None and (found / ".claude" / "skills" / "analyze-match").is_dir() else None
+
+
 def code_roots(setting: str = "") -> list[Path]:
     """Folders to look for git repos in: the setting (';'-separated), else the folder that holds
     the HOTWire checkout (C:\\Data\\HOT67 for C:\\Data\\HOT67\\HOTWire)."""

@@ -305,14 +305,16 @@ def log_time(p: Path) -> datetime:
 
 
 def find_logs(save_folder: str | Path, limit: int = 500) -> list[Path]:
-    """Robot .wpilog files in the save folder (newest first by log time), not the Driver Station's own logs."""
+    """Robot .wpilog files in the save folder (newest first by log time), not the Driver Station's own
+    logs and not the copies in Ask Chat requests (AskChat/, analysis_requests/: the original is listed)."""
     root = Path(save_folder)
     if not root.exists():
         return []
+    skip = {"PitTests", "AskChat", "analysis_requests"}
     logs = [
         p
         for p in root.rglob("*.wpilog")
-        if not p.name.startswith("FIRST_DS_") and "PitTests" not in p.parts and p.parent.name != "ds"
+        if not p.name.startswith("FIRST_DS_") and p.parent.name != "ds" and not skip & set(p.relative_to(root).parts)
     ]
     logs.sort(key=log_time, reverse=True)
     return logs[:limit]

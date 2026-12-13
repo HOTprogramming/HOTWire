@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -241,12 +243,18 @@ class SettingsTab(QWidget):
         )
         pair(9, 0, "Pre-match cameras:", self.pm_cams)
         self.code_folders = QLineEdit(s.code_folders)
-        self.code_folders.setPlaceholderText("(empty = the folder around the HOTWire checkout)")
+        self.code_folders.setPlaceholderText("the folder that holds the team's repos, e.g. C:\\HOT67")
         self.code_folders.setToolTip(
-            "Ask Chat: folders with the team's git repos (robot code, HOTVision), ';' between them.\n"
-            "The robot repo is found by the commit in each log, so it can change without a setting."
+            "Ask Chat: the folder that HOLDS the team's git repos (robot code, HOTVision, HOTWire), e.g. C:\\HOT67,\n"
+            "not one repo: the robot repo is found by the commit in each log, so it can change without a setting.\n"
+            "Several folders: ';' between them. Empty = the folder around the HOTWire checkout (not in HOTWire.exe)."
         )
-        pair(9, 1, "Code folders (Ask Chat):", self.code_folders)
+        code_row = QHBoxLayout()
+        code_row.addWidget(self.code_folders, 1)
+        b_code = QPushButton("Browse…")
+        b_code.clicked.connect(self._pick_code_folder)
+        code_row.addWidget(b_code)
+        pair(9, 1, "Code folders (Ask Chat):", code_row)
 
         d = QGroupBox("Devices")
         dl = QVBoxLayout(d)
@@ -347,6 +355,22 @@ class SettingsTab(QWidget):
 
     def is_dirty(self) -> bool:
         return self._dirty
+
+    def _pick_code_folder(self):
+        """Ask Chat code folders: pick a folder; with folders already listed, add it or use only it."""
+        have = [x.strip() for x in self.code_folders.text().split(";") if x.strip()]
+        p = QFileDialog.getExistingDirectory(self, "Folder that holds the team's repos", have[0] if have else "")
+        if not p:
+            return
+        p = str(Path(p))
+        if p in have:
+            return
+        if have and QMessageBox.question(
+            self, "Code folders", f"Add {p} to the list?\n\nNo = use only this folder."
+        ) == QMessageBox.StandardButton.Yes:
+            self.code_folders.setText("; ".join(have + [p]))
+        else:
+            self.code_folders.setText(p)
 
     def _check_dirty(self, *_):
         if not hasattr(self, "_saved_state"):

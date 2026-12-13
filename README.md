@@ -59,8 +59,9 @@ After a match, students click **Analysis → Ask Chat…** and fill in a short f
 
 A mentor then opens it in **Claude Code in VS Code** on their own Claude plan: **Open in VS Code (mentor)** opens a Claude tab with `/analyze-match <request>` typed in; press Enter. The `/analyze-match` skill (`.claude/skills/analyze-match/SKILL.md`) reads the logs around the reported time, reads the robot code **at the commit that ran in the match**, and writes `report.md` in the request folder (also shown in the chat). The Analysis tab then shows a **Chat report** button.
 
-- **Which code ran**: robot code built with `gversion` publishes `/HOT/Build/Version` at startup (`2027_Biocore_Base` does). HOTWire looks for that commit in every git repo under **Settings → Code folders** (empty = the folder around the HOTWire checkout), so the robot repo can change without a setting. Claude reads old code with read-only `git show` / `git grep`, never by checking it out.
-- **Where requests go**: `analysis_requests/` in the HOTWire checkout (git-ignored), or `<save>/AskChat/` when running `HOTWire.exe`. Copy that folder to a laptop with the HOTWire repo to analyze it there.
+- **Which code ran**: robot code built with `gversion` publishes `/HOT/Build/Version` at startup (`2027_Biocore_Base` does). HOTWire looks for that commit in every git repo under **Settings → Code folders**: pick (Browse…) the folder that *holds* the team's repos, e.g. `C:/HOT67`, not one repo, so the robot repo can change without a setting. Empty = the folder around the HOTWire checkout (nothing in `HOTWire.exe`). Claude reads old code with read-only `git show` / `git grep`, never by checking it out.
+- **Where requests go**: `analysis_requests/` in the HOTWire checkout (git-ignored), or `<save>/AskChat/` when running `HOTWire.exe`. With the exe, HOTWire finds the HOTWire repo under the code folders, so **Open in VS Code** still works on this laptop; otherwise copy the folder to a laptop with the repo.
+- **Run it in the HOTWire window**: `/analyze-match` lives in the HOTWire repo (`.claude/skills/`), so run it in VS Code with the HOTWire folder open, not the robot code's window (there it doesn't exist, and Claude just does something else).
 - **Needs**: the HOTWire repo with its `.venv` (`install.bat`) and Claude Code in VS Code on the laptop where the mentor runs it.
 
 ## Development

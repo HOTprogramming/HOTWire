@@ -143,7 +143,7 @@ class AskChatDialog(QDialog):
             self.folder = folder
             self.ctx.log(f"Ask Chat: request saved: {folder}")
             self.accept()
-            show_saved(self.parentWidget(), folder)
+            show_saved(self.parentWidget(), folder, s.code_folders)
 
         def failed(err: str):
             self._job = None
@@ -157,21 +157,37 @@ def command_for(folder: Path) -> str:
     return f"/analyze-match {folder.name}"
 
 
-def show_saved(parent, folder: Path):
+def show_saved(parent, folder: Path, code_folders: str = ""):
     """After saving: what happens next, with buttons for the mentor."""
-    co = askchat.hotwire_checkout()
-    cmd = command_for(folder) if co is not None and folder.parent == co / "analysis_requests" else f"/analyze-match {folder}"
+    co = askchat.hotwire_repo(code_folders)
+    cmd = command_for(folder)  # the request id: the commands find it in either requests folder
     box = QMessageBox(parent)
     box.setWindowTitle("Ask Chat: request saved")
     box.setIcon(QMessageBox.Icon.Information)
+    where = f"the HOTWire folder ({co})" if co is not None else "the HOTWire repo"
     text = (
         f"Saved: {folder}\n\n"
-        "Next, a mentor opens it in Claude Code (VS Code):\n"
+        f"Next, a mentor runs this in Claude Code in VS Code, with {where} open (not the robot code's window):\n"
         f"    {cmd}\n\n"
         "Chat reads the logs and the robot code that ran, then writes report.md in that folder."
     )
+    try:
+        r = askchat.load(folder)
+    except (OSError, ValueError, TypeError, KeyError):
+        r = None
+    b = askchat.parse_build(r.build.get("raw", "")) if r is not None and r.build else None
+    if r is not None and b is None:
+        text += "\n\nThe log has no robot code version (/HOT/Build/Version): Chat will read the code as it is now."
+    elif b is not None and not r.robot_repo:
+        text += (
+            f"\n\nThe robot code that ran ({b.branch} {b.sha[:8]}) isn't in any repo under the code folders. "
+            "Set Settings → Code folders to the folder that holds the team's repos (e.g. C:\\HOT67), "
+            "or git fetch the robot repo. The request works as it is after that (no need to ask again)."
+        )
+    elif b is not None:
+        text += f"\n\nRobot code: {b.branch} {b.sha[:8]} in {r.robot_repo}."
     if co is None:
-        text += "\n\nThis laptop runs HOTWire.exe: open the request on a laptop with the HOTWire repo (copy the folder there)."
+        text += "\n\nNo HOTWire repo found on this laptop: copy the request folder to a laptop that has it."
     box.setText(text)
     b_open = box.addButton("Open in VS Code (mentor)", QMessageBox.ButtonRole.ActionRole) if co is not None else None
     b_copy = box.addButton("Copy command", QMessageBox.ButtonRole.ActionRole)

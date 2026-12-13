@@ -221,3 +221,12 @@ def test_analysis_tab_shows_the_newest_log(tmp_path, monkeypatch):
         tab.shutdown()
     finally:
         ctx.stop_nt()
+
+
+def test_ask_chat_copies_are_not_listed(tmp_path):
+    log = match_folder(tmp_path)
+    req = tmp_path / "save" / "AskChat" / "20261213_144730_Q12"
+    req.mkdir(parents=True)
+    robot_log(req / "robot.wpilog")
+    assert la.logs_in(tmp_path / "save") == [log]  # the original, not the request's copy
+    assert la.logs_in(req) == [req / "robot.wpilog"]  # picked on purpose: still found

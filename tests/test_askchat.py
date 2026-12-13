@@ -214,7 +214,7 @@ def test_ask_chat_form(tmp_path, monkeypatch):
     ctx = AppContext(s)
     saved = []
     monkeypatch.setattr(ac, "requests_dir", lambda save: tmp_path / "requests")
-    monkeypatch.setattr(dlg, "show_saved", lambda parent, folder: saved.append(folder))
+    monkeypatch.setattr(dlg, "show_saved", lambda parent, folder, *_: saved.append(folder))
     monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
     try:
         d = dlg.AskChatDialog(ctx, log, la.analyze_and_save(log))
@@ -258,3 +258,19 @@ def test_parts_from_epilogue_and_tables():
               "/HOT/Pit/Intake/PivotAmps", "/HOT/Build/Version", "/DS:controlWord", "/.schema/struct:Pose2d",
               "/DriverStation/OpMode", "/RobotManager/Wanted", "/systemTime"]
     assert ac.parts_in(topics) == ["Drive", "Intake", "RobotManager"]
+
+
+def test_hotwire_repo_from_the_exe(tmp_path, monkeypatch):
+    """In HOTWire.exe there's no checkout: the HOTWire repo (with the skill) is found under the code
+    folders, also when a single robot repo was picked as the code folder."""
+    import sys
+
+    root = tmp_path / "HOT67"
+    git_repo(root / "2027_Biocore")
+    (root / "HOTWire" / ".git").mkdir(parents=True)
+    (root / "HOTWire" / ".claude" / "skills" / "analyze-match").mkdir(parents=True)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert ac.hotwire_checkout() is None
+    assert ac.hotwire_repo(str(root)) == root / "HOTWire"
+    assert ac.hotwire_repo(str(root / "2027_Biocore")) == root / "HOTWire"  # next to the picked repo
+    assert ac.hotwire_repo("") is None
