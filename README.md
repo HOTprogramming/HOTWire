@@ -4,7 +4,7 @@ Pit laptop tool for FRC Team 67. Plug into the robot and HOTWire:
 
 - **Logs**: downloads the robot's `.wpilog` / `.hoot` logs, checks each copy against the robot's SHA-256, then deletes it from the robot. Match logs go to `<save>/<device>/<EVENT>/<MATCH>/` with their `.hoot`, Driver Station log and the last pit test. In Auto mode it also copies the Jetson's system journal, one file per finished boot (`<save>/Jetson/journal/`; needs HOTVision's `deploy/setup_journal.sh` once). Tick **Event folder** at a competition to save everything under `<save>/<event>/`.
 - **Pit Test**: records robot signals while the robot runs its pit test and grades each step from a YAML checks file (current, charge, speed, position). Also checks cameras, the Jetson, motor faults (CTRE alerts) and CAN buses. **Learn limits from this run** suggests limits from a good robot.
-- **Analysis**: what went wrong in a match, from the saved robot log and the Driver Station log next to it: battery, radio link, robot code, errors, CAN use, alerts, each camera, Jetson / HOTVision. PASS / WARN / FAIL per check with match times; the report is saved next to the log (`<log>.analysis.txt`). Shows the newest log, or pick a folder or log.
+- **Analysis**: what went wrong in a match, from the saved robot log and the Driver Station log next to it: battery, radio link, robot code, errors, CAN use, alerts, each camera, Jetson / HOTVision. PASS / WARN / FAIL per check with match times; the report is saved next to the log (`<log>.analysis.txt`). Shows the newest log, or pick a folder or log. **Ask Chat…** lets students describe the problem; see [Ask Chat](#ask-chat).
 - **Pre-match**: on the Driver Station laptop, green / red tiles for robot code, Driver Station, the selected auto, battery, motors and encoders (CTRE alerts), CAN, SystemCore, joysticks, Jetson and each camera, plus live views of up to 4 cameras. Each camera listed in Settings → Pre-match cameras (default FRONT, LEFT, BACK_LEFT, BACK_RIGHT) has a fixed spot that shows *not seen yet* (HOTVision not reachable) or *missing* until it streams; both block READY. Works with the FMS attached (read-only; the streams count against the field bandwidth) and stops by itself when the match starts. Click the big green READY box to close HOTWire. Settings: joysticks needed, minimum battery, cameras to check.
 - **Energy**: battery energy per subsystem in a match, from the robot's `Energy/*` meters.
 - **Signals**: live plots of robot NetworkTables, or a `.wpilog` / recording file.
@@ -52,6 +52,16 @@ checks:
 ```
 
 See the comments in [`examples/pit_checks_2027.yaml`](examples/pit_checks_2027.yaml) for every key and the `cameras:`, `motors:` and `can:` sections.
+
+## Ask Chat
+
+After a match, students click **Analysis → Ask Chat…** and fill in a short form: what went wrong, when, which part, what they saw, what they already tried. HOTWire saves a request folder with their answers, the offline findings and a copy of the match's logs. Nothing is sent anywhere.
+
+A mentor then opens it in **Claude Code in VS Code** on their own Claude plan: **Open in VS Code (mentor)** opens a Claude tab with `/analyze-match <request>` typed in; press Enter. The `/analyze-match` skill (`.claude/skills/analyze-match/SKILL.md`) reads the logs around the reported time, reads the robot code **at the commit that ran in the match**, and writes `report.md` in the request folder (also shown in the chat). The Analysis tab then shows a **Chat report** button.
+
+- **Which code ran**: robot code built with `gversion` publishes `/HOT/Build/Version` at startup (`2027_Biocore_Base` does). HOTWire looks for that commit in every git repo under **Settings → Code folders** (empty = the folder around the HOTWire checkout), so the robot repo can change without a setting. Claude reads old code with read-only `git show` / `git grep`, never by checking it out.
+- **Where requests go**: `analysis_requests/` in the HOTWire checkout (git-ignored), or `<save>/AskChat/` when running `HOTWire.exe`. Copy that folder to a laptop with the HOTWire repo to analyze it there.
+- **Needs**: the HOTWire repo with its `.venv` (`install.bat`) and Claude Code in VS Code on the laptop where the mentor runs it.
 
 ## Development
 

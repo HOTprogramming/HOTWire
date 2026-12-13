@@ -47,6 +47,7 @@ hotwire/
   joysticks.py      controllers on this laptop (Windows winmm, no extra DLL)
   jetsonjournal.py  Jetson system journal, one file per finished boot (read-only on the Jetson)
   loganalysis.py    offline match analysis from a robot .wpilog + its DS log (Analysis tab)
+  askchat.py        Ask Chat requests + the CLI the /analyze-match skill runs (python -m hotwire.askchat)
   streams.py        TcpLink, HTTP helpers, StreamReader (MJPEG + picture quality)
   energy.py         per-part energy from Energy/* meters
   camtune.py        one-spot camera tuning (TuneRun, score, PendingStore)
@@ -55,6 +56,7 @@ hotwire/
   pitcheck/         config (YAML), analyze, recorder, wpilog, steps (robot pit status),
                     cameras, motors (config only), ctre_alerts (motor faults), canbus
   ui/               context (AppContext), common (Job), one module per tab
+.claude/skills/analyze-match/SKILL.md  Claude Code skill: works through an Ask Chat request
 tools/fake_robot.py fake robot NT server (+ --system for port 6810, --web-port for HOTVision)
 tools/nt_topics.py  list a server's topics (read-only)
 docs/systemcore-diagnostics.md  the SystemCore OS server's topics
@@ -72,6 +74,7 @@ examples/           pit checks for the 2026 and 2027 robots
   - Cameras (`pitcheck/cameras.py`): cameras with a `/HOTVision/<cam>/connected` topic; NT values plus 4 s of overlay stream each.
 - **Jetson journal** (`jetsonjournal.py`): `journalctl --list-boots`, then each finished boot (never the current one) as `journal/boot_<nnn>_<id8>.journal.gz` (`-o export`) + `.txt`, numbered in boot order (the Jetson clock is wrong). Done boots in `<data dir>/jetson_journal.json`. Downloads, so `gate(transfer=True)`, re-checked during the copy. Never deletes on the Jetson.
 - **Log analysis** (`loganalysis.py`): local files only, no gate. Robot log (`NT:/HOTVision/...`, `DS:controlWord`) + `ds/FIRST_DS_*.wpilog` within 30 s (`/DS:/Dscomm/...`: ControlData, Battery, HasTcpConn, LostPackets, WatchdogNotFed, ErrorInfo, CanBusUtilizations, Alerts). Times are from the first enable; problems while enabled fail, while disabled warn. Saved as `<log>.analysis.json` (cache, `ANALYSIS_VERSION`) and `.analysis.txt`. Bump `ANALYSIS_VERSION` when a check changes.
+- **Ask Chat** (`askchat.py`, `ui/askchat_dialog.py`, `.claude/skills/analyze-match/`): HOTWire **never calls Claude or any API**: the form saves a request folder (`request.json`, `request.md`, copies `robot.wpilog` / `ds.wpilog` up to 400 MB) in `<checkout>/analysis_requests/` (git-ignored) or `<save>/AskChat/` (exe). A mentor runs `/analyze-match` in Claude Code on their own plan; the VS Code button (`open_in_vscode`: `Code.exe cli.js --open-url vscode://anthropic.claude-code/open?prompt=...`, not `code.cmd`, so cmd.exe never parses the URL) only types the command in, it doesn't send it. The build that ran comes from `/HOT/Build/Version` (`"[repo] <branch> <sha>[ (uncommitted changes)], built <date>"`, gversion); `find_commit` checks every git repo under `settings.code_folders` (or the checkout's parent folder). The skill is read-only: no checkout or edits in any repo, `git show <sha>:<path>`, no robot connection; it writes only the request's `report.md`. CLI topic names: Git Bash rewrites `/HOT/x` to `C:/Program Files/Git/HOT/x`, which `match_topics` undoes. Local files only, no gate.
 - **Energy** (`energy.py`): every `Energy/*` amp-hour meter in the log; only enabled time counts (`DS:controlWord`). Summaries cached as `<log>.energy.json`. Local files only, no gate.
 - **SystemCore OS server** (port 6810): `/Netcomm/Control/ControlData` field 5 ControlWord: bit 0 enabled, bits 1-2 mode, bit 3 e-stop, bit 4 FMS (not yet seen with a real FMS, so it only adds the lock), bit 5 DS attached. Used when robot code's state is unknown. Battery from `/sys/battery`.
 - **Saved files**: FMS match logs (and their `.hoot`, matched by start time, `ds/` and `pit/`) go to `<save>/<device>/<EVENT>/<MATCH>/`, others to `<save>/<device>/<UTC date>/<relative path>`. With the event folder on, everything goes to `<save>/<event>/` (`<MATCH>/`, `misc/<date>/`, `PitTests/`, `snapshots/`, `camera_settings/`). Pit runs: `PitTests/<stamp>/{recording.csv, report.txt, report.json, pit_checks.yaml, jetson/}`. DS logs are copied, never moved or deleted. Saved files are never moved.

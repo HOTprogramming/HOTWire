@@ -7,3 +7,4 @@ tests/_home/
 build/
 dist/
 *.spec
+analysis_requests/

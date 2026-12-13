@@ -240,6 +240,13 @@ class SettingsTab(QWidget):
             "Each gets a fixed spot that shows 'missing' until the camera shows up."
         )
         pair(9, 0, "Pre-match cameras:", self.pm_cams)
+        self.code_folders = QLineEdit(s.code_folders)
+        self.code_folders.setPlaceholderText("(empty = the folder around the HOTWire checkout)")
+        self.code_folders.setToolTip(
+            "Ask Chat: folders with the team's git repos (robot code, HOTVision), ';' between them.\n"
+            "The robot repo is found by the commit in each log, so it can change without a setting."
+        )
+        pair(9, 1, "Code folders (Ask Chat):", self.code_folders)
 
         d = QGroupBox("Devices")
         dl = QVBoxLayout(d)
@@ -297,7 +304,8 @@ class SettingsTab(QWidget):
 
         self._dirty = False
         self._saved_state = self._form_state()
-        for w in (self.save_folder, self.pit_config, self.batt_topic, self.key_path, self.ds_dir, self.pm_cams):
+        for w in (self.save_folder, self.pit_config, self.batt_topic, self.key_path, self.ds_dir, self.pm_cams,
+                  self.code_folders):
             w.textChanged.connect(self._check_dirty)
         for w in (self.poll, self.speed, self.in_use, self.sharp, self.ds_days, self.pm_joy, self.pm_batt):
             w.valueChanged.connect(self._check_dirty)
@@ -333,6 +341,7 @@ class SettingsTab(QWidget):
             self.pm_joy.value(),
             round(self.pm_batt.value(), 1),
             self.pm_cams.text().strip(),
+            self.code_folders.text().strip(),
             repr([_asdict(x) for x in self.devices]),
         )
 
@@ -383,6 +392,7 @@ class SettingsTab(QWidget):
         self.pm_joy.setValue(s.prematch_joysticks)
         self.pm_batt.setValue(s.prematch_battery_v)
         self.pm_cams.setText(s.prematch_cameras)
+        self.code_folders.setText(s.code_folders)
         self.devices = [Device.from_dict(_asdict(x)) for x in s.devices]
         self.nt_dev.setCurrentText(s.nt_device)
         self._fill_devices()
@@ -525,6 +535,7 @@ class SettingsTab(QWidget):
         s.prematch_joysticks = self.pm_joy.value()
         s.prematch_battery_v = round(self.pm_batt.value(), 1)
         s.prematch_cameras = self.pm_cams.text().strip()
+        s.code_folders = self.code_folders.text().strip()
         s.stream_sharpness_min = self.sharp.value()
         s.nt_device = self.nt_dev.currentText()
         new_backend = self.nt_backend.currentData()

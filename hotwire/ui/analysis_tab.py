@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 
 from hotwire import energy as en
 from hotwire import loganalysis as la
+from hotwire.ui.askchat_dialog import AskChatDialog, ReportButton
 from hotwire.ui.common import STATUS_COLORS, Job, badge_style, status_color
 
 LOG_COLS = ["When", "Match", "Result", "Problems"]
@@ -145,9 +146,19 @@ class AnalysisTab(QWidget):
         self.b_report.clicked.connect(self.open_report)
         self.b_where = QPushButton("Open log folder")
         self.b_where.clicked.connect(self.open_log_folder)
+        self.b_ask = QPushButton("Ask Chat…")
+        self.b_ask.setToolTip(
+            "Describe what went wrong in this match. HOTWire saves a request that a mentor\n"
+            "opens with Claude (Chat) in VS Code, which reads the logs and the robot code that ran."
+        )
+        self.b_ask.clicked.connect(self.ask_chat)
+        self.b_chat_report = ReportButton()
+        self.b_chat_report.setVisible(False)
         for b in (self.b_again, self.b_report, self.b_where):
             btns.addWidget(b)
         btns.addStretch(1)
+        btns.addWidget(self.b_chat_report)
+        btns.addWidget(self.b_ask)
 
         right = QWidget()
         rv = QVBoxLayout(right)
@@ -376,6 +387,7 @@ class AnalysisTab(QWidget):
 
     # ------------------------------------------------------------ one log
     def _clear(self, text: str):
+        self.b_chat_report.setVisible(False)
         self.header.setText(text)
         self.badge.setVisible(False)
         self.sub.setText("")
@@ -411,6 +423,7 @@ class AnalysisTab(QWidget):
                 it.addChild(child)
             self.tree.addTopLevelItem(it)
             it.setExpanded(f.status in ("fail", "warn"))
+        self.b_chat_report.update_for(p, self.ctx.settings.save_folder)
         self._buttons()
 
     def _buttons(self):
@@ -418,6 +431,7 @@ class AnalysisTab(QWidget):
         self.b_again.setEnabled(self.current is not None and self.current != self.busy)
         self.b_report.setEnabled(have and la.report_path(self.current).exists())
         self.b_where.setEnabled(self.current is not None)
+        self.b_ask.setEnabled(have)
         self.b_save.setVisible(self.folder is not None)
         waiting = {q for q, _ in self.queue} | {self.busy}
         todo = sum(1 for p in self.logs if p not in self.results and p not in waiting)
@@ -427,6 +441,12 @@ class AnalysisTab(QWidget):
     def open_report(self):
         if self.current is not None:
             os.startfile(str(la.report_path(self.current)))  # noqa: S606 (Windows only)
+
+    def ask_chat(self):
+        if self.current is None or self.current not in self.results:
+            return
+        AskChatDialog(self.ctx, self.current, self.results[self.current], self).exec()
+        self.b_chat_report.update_for(self.current, self.ctx.settings.save_folder)
 
     def open_log_folder(self):
         if self.current is not None:

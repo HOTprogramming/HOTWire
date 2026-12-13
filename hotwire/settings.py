@@ -126,6 +126,9 @@ class Settings:
     system_server: bool = True
     system_port: int = 6810
     stream_sharpness_min: float = 0.0  # 0 = don't judge sharpness
+    # Ask Chat (askchat.py): ';'-separated folders with the team's git repos (robot code, HOTVision).
+    # "" = the folder that holds the HOTWire checkout. The robot repo is found by the commit in the log.
+    code_folders: str = ""
     devices: list[Device] = field(default_factory=default_devices)
 
     # ---------- helpers ----------
