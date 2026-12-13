@@ -22,7 +22,7 @@ Robot files are deleted only after a verified copy, and the file being written i
 
 ## Install (Windows)
 
-Download `HOTWire.exe` from [Releases](https://github.com/PatMonsere/HOTWire/releases) and run it (**More info → Run anyway**). If **Smart App Control** blocks it, install from source:
+Download `HOTWire.exe` from [Releases](https://github.com/HOTprogramming/HOTWire/releases) and run it (**More info → Run anyway**). If **Smart App Control** blocks it, install from source:
 
 1. Install Python 3.13 from python.org.
 2. Clone this repo and double-click `install.bat`.
