@@ -34,7 +34,6 @@ from hotwire.streams import StreamReader, http_get_json
 from hotwire.ui.common import STATUS_COLORS, Job
 
 TILE_COLS = 5
-CAM_COLS = 3
 API_POLL_S = 5.0  # without HOTVision on NT: ask HOTVision for its cameras this often
 TILE_COLORS = {**STATUS_COLORS, "waiting": "#8a8f98", "info": "#2f74c0"}
 STATUS_WORD = {"pass": "OK", "warn": "CHECK", "fail": "FIX", "waiting": "WAIT", "info": ""}
@@ -71,25 +70,54 @@ class Tile(QFrame):
         self.setStyleSheet(f"Tile {{ background:{TILE_COLORS.get(it.status, '#5b6b7a')}; border-radius:8px; }}")
 
 
-class CamView(QFrame):
-    def __init__(self, name: str):
+class CamSpot(QFrame):
+    """One of the CAM_SLOTS fixed camera spots. Without a picture it shows why, in big text."""
+
+    def __init__(self, title: str):
         super().__init__()
+        self.setObjectName("CamSpot")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(4, 4, 4, 4)
+        self.label = QLabel(title)
+        self.label.setStyleSheet("font-weight:600;")
+        self.img = QLabel("")
+        self.img.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.img.setWordWrap(True)
+        self.img.setMinimumSize(220, 150)
+        self.img.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        f = self.img.font()
+        f.setPointSize(f.pointSize() + 3)
+        self.img.setFont(f)
+        self.img.setStyleSheet("background:#111; color:#ccc;")
+        lay.addWidget(self.label)
+        lay.addWidget(self.img, 1)
+        self._border("#5b6b7a")
+
+    def _border(self, color: str):
+        self.setStyleSheet(f"QFrame#CamSpot {{ border:3px solid {color}; border-radius:6px; }}")
+
+    def show_text(self, text: str):
+        self.img.setPixmap(QPixmap())
+        self.img.setText(text)
+
+
+class EmptySpot(CamSpot):
+    """A spot with no camera assigned: shown, never blocks READY."""
+
+    def __init__(self, n: int):
+        super().__init__(f"Camera spot {n}")
+        self.show_text("no camera set\n(Settings → Pre-match cameras)")
+
+
+class CamView(CamSpot):
+    def __init__(self, name: str):
+        super().__init__(name)
         self.name = name
         self.reader: StreamReader | None = None
         self.started = 0.0
+        self.has_frame = False
         self.why = ""  # why there's no stream
-        self.setFrameShape(QFrame.Shape.StyledPanel)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(4, 4, 4, 4)
-        self.label = QLabel(name)
-        self.label.setStyleSheet("font-weight:600;")
-        self.img = QLabel("no picture yet")
-        self.img.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.img.setMinimumSize(240, 150)
-        self.img.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.img.setStyleSheet("background:#111; color:#aaa;")
-        lay.addWidget(self.label)
-        lay.addWidget(self.img, 1)
+        self.show_idle()
 
     def start(self, device, settings, pipeline: str):
         self.stop()
@@ -107,10 +135,26 @@ class CamView(QFrame):
                 pass
             self.reader = None
         self.started = 0.0
+        self.has_frame = False
+
+    def show_idle(self):
+        self.label.setText(f"<b>{self.name}</b>")
+        self._border("#5b6b7a")
+        self.show_text("not checking")
+
+    def show_status(self, it: prematch.Item):
+        """The camera's grade: border color and title; the reason in the picture area until frames come."""
+        word = STATUS_WORD.get(it.status, "")
+        self.label.setText(f"<b>{self.name}</b>" + (f"  ·  {word}" if word else "") + f"  ·  {it.value}")
+        self._border(TILE_COLORS.get(it.status, "#5b6b7a"))
+        if not self.has_frame:
+            first = it.detail.splitlines()[0] if it.detail else ""
+            self.show_text(f"{it.value.upper()}\n{first}".strip())
 
     def _frame(self, img: QImage):
         if self.reader is None:
             return
+        self.has_frame = True
         self.img.setPixmap(
             QPixmap.fromImage(img).scaled(
                 self.img.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation
@@ -147,6 +191,8 @@ class PrematchTab(QWidget):
         self._hb_changed: float | None = None
         self.tiles: dict[str, Tile] = {}
         self.cams: dict[str, CamView] = {}
+        self._cam_order: list[str] | None = None  # cameras in spot order, as placed in the grid
+        self.empty = [EmptySpot(i + 1) for i in range(prematch.CAM_SLOTS)]
         self._api: dict[str, dict] = {}  # HOTVision's own camera list (prematch.api_cameras)
         self._api_job: Job | None = None
         self._api_at = 0.0
@@ -171,6 +217,8 @@ class PrematchTab(QWidget):
         self.tile_grid.setSpacing(8)
         self.cam_grid = QGridLayout()
         self.cam_grid.setSpacing(6)
+        for c in range(prematch.CAM_SLOTS):
+            self.cam_grid.setColumnStretch(c, 1)
 
         lay = QVBoxLayout(self)
         lay.addWidget(self.ready)
@@ -179,6 +227,8 @@ class PrematchTab(QWidget):
         lay.addLayout(self.cam_grid, 1)
         lay.addWidget(self.note)
         ctx.tick.connect(self._tick)
+        # the listed cameras have their spots from the start, before anything is checked
+        self._sync_cams(prematch.cameras_wanted([], ctx.settings.prematch_cameras), {}, stream=False)
         self._show_ready()
 
     # ------------------------------------------------------------ lifecycle
@@ -229,6 +279,7 @@ class PrematchTab(QWidget):
         self._sys_uid = None
         for v in self.cams.values():
             v.stop()
+            v.show_idle()
 
     # ------------------------------------------------------------ live
     def _tick(self, st):
@@ -281,6 +332,8 @@ class PrematchTab(QWidget):
         for name, c in api.items():
             pipes.setdefault(name, c["pipelines"])
         self._sync_cams(wanted, pipes)
+        hv_up = bool(api) or any(t.startswith(prematch.HV) for t in robot_topics) or (
+            hb_age is not None and hb_age <= prematch.HEARTBEAT_MAX_AGE_S)
         cams = {}
         for name in wanted:
             conn = nt.get(f"{prematch.HV}{name}/connected")
@@ -300,6 +353,7 @@ class PrematchTab(QWidget):
             joysticks=joysticks.connected(),
             heartbeat_age=hb_age,
             cameras=cams,
+            hotvision_up=hv_up,
             want_joysticks=s.prematch_joysticks,
             min_battery_v=s.prematch_battery_v,
         )
@@ -324,18 +378,23 @@ class PrematchTab(QWidget):
 
         self._api_job = Job(lambda job: http_get_json(dev, self.ctx.settings, "/api/cameras")).start(done, failed)
 
-    def _sync_cams(self, wanted: list[str], pipes: dict[str, list[str]]):
+    def _sync_cams(self, wanted: list[str], pipes: dict[str, list[str]], stream: bool = True):
+        """One spot per wanted camera (in order), the rest empty; start the streams that can start."""
         for name in [n for n in self.cams if n not in wanted]:
             v = self.cams.pop(name)
             v.stop()
             v.setParent(None)
             v.deleteLater()
+        for name in wanted:
+            if name not in self.cams:
+                self.cams[name] = CamView(name)
+        if wanted != self._cam_order:
+            self._place_cams(wanted)
+        if not stream:
+            return
         dev = self._jetson()
         for name in wanted:
-            v = self.cams.get(name)
-            if v is None:
-                v = self.cams[name] = CamView(name)
-                self._place_cams()
+            v = self.cams[name]
             pipe = camcheck.stream_pipeline(pipes.get(name, []))
             if dev is None:
                 v.why = "No direct Jetson address in Settings → Devices"
@@ -344,9 +403,16 @@ class PrematchTab(QWidget):
             elif v.reader is None:
                 v.start(dev, self.ctx.settings, pipe)
 
-    def _place_cams(self):
-        for i, name in enumerate(sorted(self.cams)):
-            self.cam_grid.addWidget(self.cams[name], i // CAM_COLS, i % CAM_COLS)
+    def _place_cams(self, order: list[str]):
+        self._cam_order = list(order)
+        for w in [*self.cams.values(), *self.empty]:
+            self.cam_grid.removeWidget(w)
+        for i in range(prematch.CAM_SLOTS):
+            w = self.cams[order[i]] if i < len(order) else self.empty[i]
+            self.cam_grid.addWidget(w, 0, i)
+            w.show()
+        for e in self.empty[: len(order)]:
+            e.hide()
 
     def _show_tiles(self):
         keys = [it.key for it in self.items]
@@ -359,6 +425,8 @@ class PrematchTab(QWidget):
                 self.tile_grid.addWidget(self.tiles[k], i // TILE_COLS, i % TILE_COLS)
         for it in self.items:
             self.tiles[it.key].show_item(it)
+            if it.key.startswith("cam:") and it.key[4:] in self.cams:
+                self.cams[it.key[4:]].show_status(it)
 
     def is_ready(self) -> bool:
         return self.active and prematch.ready(self.items)

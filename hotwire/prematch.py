@@ -18,7 +18,8 @@ Tiles (status: pass / warn / fail / waiting / info; READY = no fail and no waiti
     Joysticks      controllers Windows sees on this laptop >= settings.prematch_joysticks
     Jetson         HOTVision heartbeat updating; throttled or hot warns
     Camera <cam>   NT connected and the overlay stream delivering frames; low capture fps or a
-                   frozen picture warns
+                   frozen picture warns. Up to CAM_SLOTS cameras, each with a fixed spot: a listed
+                   camera HOTVision doesn't have yet waits (HOTVision not reachable) or fails (missing)
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from hotwire.robotstate import RobotState
 HV = "/HOTVision/"
 HEARTBEAT_MAX_AGE_S = 3.0  # HOTVision publishes every 0.25 s
 JETSON_HOT_C = 90.0
+CAM_SLOTS = 4  # camera spots on the tab (and streams at most)
 CAM_MIN_FPS = 30.0
 STREAM_MIN_FPS = 5.0
 STREAM_GRACE_S = 5.0  # a stream that just opened may not have frames yet
@@ -77,6 +79,7 @@ class Inputs:
     joysticks: list | None  # joysticks.connected()
     heartbeat_age: float | None  # seconds since /HOTVision/heartbeat/seq last changed; None = never seen
     cameras: dict[str, CamLive] = field(default_factory=dict)
+    hotvision_up: bool = True  # HOTVision answers (NT topics, heartbeat or its camera list)
     want_joysticks: int = 2
     min_battery_v: float = 12.5
 
@@ -113,18 +116,18 @@ def api_cameras(d) -> dict[str, dict]:
 
 
 def cameras_wanted(robot_topics: list[str], setting: str, api: dict | None = None) -> list[str]:
-    """The cameras to check: the setting's list, else every camera HOTVision has (a 'connected'
-    topic on NT, or in HOTVision's own list when NT has none)."""
-    listed = [c.strip() for c in setting.replace(";", ",").split(",") if c.strip()]
+    """The cameras to check, in spot order (at most CAM_SLOTS): the setting's list, else every
+    camera HOTVision has (a 'connected' topic on NT, or in HOTVision's own list when NT has none)."""
+    listed = list(dict.fromkeys(c.strip() for c in setting.replace(";", ",").split(",") if c.strip()))
     if listed:
-        return listed
+        return listed[:CAM_SLOTS]
     out = set(api or {})
     for t in robot_topics:
         if t.startswith(HV) and t.endswith("/connected"):
             parts = t[len(HV):].split("/")
             if len(parts) == 2 and parts[0] not in ("heartbeat", "events", "status"):
                 out.add(parts[0])
-    return sorted(out)
+    return sorted(out)[:CAM_SLOTS]
 
 
 def grade(inp: Inputs) -> list[Item]:
@@ -139,7 +142,7 @@ def grade(inp: Inputs) -> list[Item]:
         systemcore(inp),
         joysticks(inp),
         jetson(inp),
-        *[camera(name, c) for name, c in inp.cameras.items()],
+        *[camera(name, c, inp.hotvision_up) for name, c in inp.cameras.items()],
     ]
 
 
@@ -309,11 +312,15 @@ def _dur(s: float) -> str:
     return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
-def camera(name: str, c: CamLive) -> Item:
+def camera(name: str, c: CamLive, hotvision_up: bool = True) -> Item:
     key = "cam:" + name
     title = f"Camera {name}"
     if c.nt_connected is None:
-        return Item(key, title, "fail", "not in HOTVision", "HOTVision doesn't publish this camera")
+        if not hotvision_up:
+            return Item(key, title, "waiting", "not seen yet", "Waiting for HOTVision (Jetson) to list its cameras")
+        return Item(key, title, "fail", "missing",
+                    "HOTVision doesn't have this camera: check its USB cable, "
+                    "or the name in Settings → Pre-match cameras")
     if not c.nt_connected:
         return Item(key, title, "fail", "disconnected", "Check the camera's USB cable")
     if not c.streaming_s:

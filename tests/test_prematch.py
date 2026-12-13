@@ -114,7 +114,17 @@ def test_camera_stream_states():
     assert cam(streaming_s=1.0, stream_fps=0.0).status == "waiting"
     assert cam(streaming_s=9.0, stream_fps=0.0, stalled=True).status == "fail"
     assert cam(streaming_s=9.0, stream_fps=25.0, frozen=True).status == "warn"
-    assert pm.camera("X", pm.CamLive()).value == "not in HOTVision"
+    missing = pm.camera("X", pm.CamLive())
+    assert (missing.status, missing.value) == ("fail", "missing")
+    early = pm.camera("X", pm.CamLive(), hotvision_up=False)
+    assert (early.status, early.value) == ("waiting", "not seen yet")
+
+
+def test_listed_camera_not_there_blocks_ready():
+    for up, status in ((True, "fail"), (False, "waiting")):
+        items = pm.grade(good_inputs(cameras={"FRONT": pm.CamLive()}, hotvision_up=up))
+        assert by_key(items)["cam:FRONT"].status == status
+        assert not pm.ready(items)
 
 
 def test_cameras_wanted():
@@ -122,6 +132,48 @@ def test_cameras_wanted():
               "/HOTVision/heartbeat/seq"]
     assert pm.cameras_wanted(topics, "") == ["FRONT", "LEFT"]
     assert pm.cameras_wanted(topics, "FRONT, BACK_LEFT") == ["FRONT", "BACK_LEFT"]
+    assert pm.cameras_wanted([], "A, B, A, C, D, E") == ["A", "B", "C", "D"]  # 4 spots, no repeats
+    many = [f"/HOTVision/C{i}/connected" for i in range(6)]
+    assert len(pm.cameras_wanted(many, "")) == pm.CAM_SLOTS
+
+
+def test_prematch_camera_spots(tmp_path, monkeypatch):
+    """Listed cameras have their spots from the start and show why there's no picture; the rest are empty."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    monkeypatch.setenv("HOTWIRE_HOME", str(tmp_path / "home"))
+    from PySide6.QtWidgets import QApplication
+
+    from hotwire.settings import HostEntry, Settings
+    from hotwire.ui.context import AppContext
+    from hotwire.ui.prematch_tab import PrematchTab
+
+    app = QApplication.instance() or QApplication([])
+    s = Settings()
+    s.save_folder = str(tmp_path / "save")
+    s.nt_port = 15891  # nothing there
+    s.system_server = False
+    s.device("Jetson").hosts = [HostEntry("127.0.0.1")]
+    s.device("Jetson").web_port = 15890  # nothing there either
+    s.prematch_cameras = "FRONT, LEFT"
+    ctx = AppContext(s)
+    try:
+        tab = PrematchTab(ctx)
+        assert tab._cam_order == ["FRONT", "LEFT"]
+        assert tab.cams["FRONT"].img.text() == "not checking"
+        assert [e.isHidden() for e in tab.empty] == [True, True, False, False]
+        tab.show()
+        for _ in range(5):
+            tab._tick(ctx.update_state())
+            app.processEvents()
+        k = by_key(tab.items)
+        assert (k["cam:FRONT"].status, k["cam:FRONT"].value) == ("waiting", "not seen yet")
+        assert tab.cams["FRONT"].img.text().startswith("NOT SEEN YET")
+        assert "WAIT" in tab.cams["LEFT"].label.text()
+        assert not tab.is_ready()
+        tab.shutdown()
+        assert tab.cams["FRONT"].img.text() == "not checking"
+    finally:
+        ctx.stop_nt()
 
 
 def test_prematch_tab_on_the_field(tmp_path, monkeypatch):

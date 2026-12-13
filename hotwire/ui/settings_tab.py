@@ -234,8 +234,11 @@ class SettingsTab(QWidget):
         self.pm_batt.setToolTip("Pre-match: the battery (robot disabled) must be at least this")
         pair(8, 1, "Pre-match battery at least:", self.pm_batt)
         self.pm_cams = QLineEdit(s.prematch_cameras)
-        self.pm_cams.setPlaceholderText("(empty = every camera HOTVision has)")
-        self.pm_cams.setToolTip("Pre-match: the cameras that must be streaming, e.g. FRONT, LEFT, BACK_LEFT, BACK_RIGHT")
+        self.pm_cams.setPlaceholderText("(empty = whatever cameras HOTVision has)")
+        self.pm_cams.setToolTip(
+            "Pre-match: up to 4 cameras that must be streaming, in spot order, e.g. FRONT, LEFT, BACK_LEFT, BACK_RIGHT.\n"
+            "Each gets a fixed spot that shows 'missing' until the camera shows up."
+        )
         pair(9, 0, "Pre-match cameras:", self.pm_cams)
 
         d = QGroupBox("Devices")
