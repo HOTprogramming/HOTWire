@@ -3,8 +3,7 @@
 A faulted motor that just sits there while its partner does the work passes every mechanism
 check (the mechanism still gets to its target), so the pit test also grades every CTRE device's
 faults. They come from CTRE's own alerts on the SystemCore server: see ctre_alerts.py (the
-reading, grading and analysis). The robot's old `HOT/Motors/<name>/Faults` topics
-(2027_Biocore_Base `DeviceFaults`, removed 2026-12-12) aren't read any more.
+reading, grading and analysis).
 
 pit_checks.yaml (optional; without it every CTRE device the robot reports is checked):
 

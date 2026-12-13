@@ -10,8 +10,8 @@
 # starts on a rising edge of start_when AFTER the previous check started, so every
 # start_when picks a signal that changes only when that step begins.
 #
-# Limits come from two runs on the healthy robot (2026-11-24, WPILIB_20261124_221123.wpilog),
-# with margin: velocities and positions are close to their setpoints, currents are loose.
+# Limits come from runs on the healthy robot: velocities and positions close to their setpoints,
+# currents loose.
 # Start-up current spikes vary a lot between runs, so peak_max only catches big problems.
 #
 # Units are whatever the robot publishes: Kraken Position = rotations,
@@ -24,10 +24,7 @@ defaults:
   in_order: true         # checks are expected in this order (like the pit test steps)
 
 # alias: NetworkTables topic (Kraken.java publishes HOT/<Subsystem>/<Device>/<Subsystem><Device><Value>)
-# Cameras: while recording, HOTWire also checks every camera HOTVision publishes (connected the
-# whole time, capture fps, no camera restarts or stalled frames, pictures arrive on its stream)
-# and HOTVision / the Jetson (heartbeat running, no new USB disconnects, not throttled).
-# List the cameras the robot must have, so a missing one fails instead of being skipped:
+# Cameras and the Jetson are checked while recording. List the cameras that must be there:
 cameras:
   # expect: [FRONT, LEFT, BACK_LEFT, BACK_RIGHT]
   min_fps: 30            # lowest capture fps allowed during the test
@@ -47,9 +44,7 @@ signals:
   kick_l_amps:        HOT/Indexer/LeftKick/IndexerLeftKickSupply Current
   kick_r_vel:         HOT/Indexer/RightKick/IndexerRightKickVelocity
   kick_r_amps:        HOT/Indexer/RightKick/IndexerRightKickSupply Current
-  # NOTE: Shooter "Left Top" never published anything but 0 on 2026-11-24 (motor missing
-  # or not on the CAN bus?), so the checks use Left Bottom and Right Top. It's still
-  # recorded (every signal here is), so you can look at it in recording.csv.
+  # Shooter "Left Top" only publishes 0, so the checks use Left Bottom and Right Top.
   shooter_lt_vel:     HOT/Shooter/Left Top/ShooterLeft TopVelocity
   shooter_lb_vel:     HOT/Shooter/Left Bottom/ShooterLeft BottomVelocity
   shooter_lb_amps:    HOT/Shooter/Left Bottom/ShooterLeft BottomSupply Current

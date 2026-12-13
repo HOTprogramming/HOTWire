@@ -149,9 +149,8 @@ class StreamReader(QObject):
         self._thread: threading.Thread | None = None
         self.st = StreamStats()
         # At most ONE frame waits for the UI at a time: a new frame is only sent after the UI
-        # called frame_shown() for the last one; frames in between are dropped. Without this,
-        # frames queued up faster than the UI could draw them (4 cameras x 30 fps, big tiles)
-        # and HOTWire grew to 51 GB and took the laptop down (2026-11-28).
+        # called frame_shown() for the last one; frames in between are dropped. Otherwise frames
+        # queue up faster than the UI can draw them and memory grows without limit.
         self._frame_sent_at = 0.0  # 0 = the UI has shown the last frame
         self.frames_dropped = 0
         # (time.time(), mean brightness) of the last ~4 s of frames: pulsing from light flicker

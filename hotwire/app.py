@@ -238,8 +238,7 @@ class MainWindow(QMainWindow):
         return True
 
     def closeEvent(self, e):
-        # Closing the window quits HOTWire (it used to hide in the tray, which
-        # left it running unnoticed and blocked rebuilding the .exe).
+        # Closing the window quits HOTWire (hiding in the tray left it running unnoticed).
         if not self.quitting and not self._confirm_unsaved():
             e.ignore()
             return

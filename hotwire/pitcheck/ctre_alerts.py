@@ -6,7 +6,7 @@ The robot code puts every CTRE device in CTRE's `AlertableCollection("CTRE")` (2
     /Netcomm/Alerts/CTRE/<level>/<Device> <id> ("<bus>") <Kind>/active   int: 0 = off, else when it went on
     /Netcomm/Alerts/CTRE/<level>/<Device> <id> ("<bus>") <Kind>/text     'Talon FX 9 ("RF"): Fault_RotorFault1 - ...'
 
-Seen on the robot 2026-12-12 (722 topics): Device = "Talon FX", "CANcoder", "Pigeon 2"; Kind =
+Device = "Talon FX", "CANcoder", "Pigeon 2"; Kind =
 IsConnected, HasReset, FirmVersCheck, Fault_<Name> and StickyFault_<Name> (Tuner X's fault names;
 CANcoders have Fault_BadMagnet). CTRE's levels don't follow how bad it is (Fault_RotorFault1 is
 level 2 = info, StickyFault_Hardware level 1), so HOTWire grades by the Kind:

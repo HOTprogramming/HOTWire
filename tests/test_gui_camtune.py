@@ -169,7 +169,7 @@ def test_camera_tuning_end_to_end(tmp_path, monkeypatch):
 
         # ---- quitting puts back settings that weren't kept
         cams._select("BACK_LEFT")
-        cams._asked_recover = False  # Apply must not trigger "tuning wasn't finished" (0.5.3 bug)
+        cams._asked_recover = False  # Apply must not trigger "tuning wasn't finished"
         n_asked = len(asked)
         cams.spins["exposure_time_absolute"].setValue(40)
         cams.spins["gamma"].setValue(200)

@@ -115,7 +115,7 @@ def test_save_setup(tmp_path):
 
 
 def test_old_competition_lock_setting_is_ignored(tmp_path, monkeypatch):
-    """0.6.4 removed the Competition lock: a saved "competition_lock": true must not lock anything."""
+    """A saved "competition_lock": true (an unused key) must not lock anything."""
     monkeypatch.setenv("HOTWIRE_HOME", str(tmp_path))
     Settings.path().parent.mkdir(parents=True, exist_ok=True)
     Settings.path().write_text(json.dumps({"competition_lock": True, "poll_seconds": 7}), encoding="utf-8")

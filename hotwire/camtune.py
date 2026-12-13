@@ -1,7 +1,7 @@
 """Camera image tuning (UI-free): find good exposure / gain / gamma / contrast / brightness.
 
 Everything runs from the laptop through HOTVision's existing API, the same way
-the BACK_RIGHT camera was tuned by hand in the shop (2026-11-24):
+a camera is tuned by hand:
 
     GET  /api/cameras                     current settings, framerate, device path
     POST /api/cameras/<name>/settings     change settings live (HOTVision also saves them)
@@ -32,10 +32,8 @@ from pathlib import Path
 
 # Settings tuned, in this order (each changes the picture less than the one before).
 # Exposure first (short = less motion blur; 83 can't pulse under mains lights), then gain makes up
-# the brightness. Gain works on the Arducams (0-100) and, since its 2026-12 firmware, on the
-# Thriftiest (16-128; checked on the robot 2026-12-09: gain 16 / 40 / 80 / 128 gave picture
-# brightness 82 / 163 / 214 / 237 at exposure 83). A camera whose gain changes nothing is skipped
-# (no_effect).
+# the brightness (Arducams 0-100, Thriftiest 16-128). A camera whose gain changes nothing is
+# skipped (no_effect).
 TUNE_KEYS = ["exposure_time_absolute", "gain", "gamma", "contrast", "brightness"]
 LABELS = {
     "exposure_time_absolute": "Exposure",
@@ -44,7 +42,7 @@ LABELS = {
     "contrast": "Contrast",
     "brightness": "Brightness",
 }
-# Measured on the robot (BACK_RIGHT, Thriftiest, 2026-11-28): a change already shows in the first
+# Measured on the robot (Thriftiest): a change already shows in the first
 # frame after HOTVision answers the POST (the POST itself takes ~0.6 s); the tag count is steady
 # over 0.2 s windows (AprilTag detector at 45-75 fps). Picture brightness swings ~+-18 % on a
 # ~0.75 s cycle, so the picture measures get noisier below ~0.5 s (they're only limits/tie-breakers).
@@ -224,7 +222,7 @@ def pose_jitter(poses: list[tuple[float, float, float]]):
 def pulsing(frames: list[float]) -> float | None:
     """How much the picture's brightness swings from frame to frame (std / mean). Lights flicker at
     120 Hz on 60 Hz mains; an exposure shorter than one flicker cycle (8.33 ms) catches each frame
-    at a different point of it, and the picture pulses (2026-11-28: LEFT at exposure 18)."""
+    at a different point of it, and the picture pulses."""
     if len(frames) < 6:
         return None
     mean = sum(frames) / len(frames)
@@ -253,7 +251,7 @@ KEY_MIN_GAIN = 0.5  # score: one setting only moves when that's clearly better t
 
 def no_effect(ms: list[Measure]) -> bool:
     """True when trying very different values of one setting changed neither the picture, the
-    capture fps nor the tags (2026-11-28: the Thriftiest ignores exposure)."""
+    capture fps nor the tags (a camera that ignores that control)."""
     if len(ms) < 3 or any(m.mean is None for m in ms):
         return False  # can't tell without the picture
 

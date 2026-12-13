@@ -136,7 +136,7 @@ def test_nothing_clearly_better_keeps_the_old_settings():
 
 
 def test_a_setting_that_does_nothing_is_skipped():
-    """The Thriftiest ignored exposure on 2026-11-28: the picture and tags don't follow it."""
+    """A camera that ignores exposure: the picture and tags don't follow it."""
     start = {"exposure_time_absolute": 60.0, "gamma": 120.0, "contrast": 10.0, "brightness": 20.0}
 
     def no_exposure(s):
@@ -150,7 +150,7 @@ def test_a_setting_that_does_nothing_is_skipped():
 
 
 def test_pulsing_from_light_flicker():
-    """Short exposures under 60 Hz lights pulse frame to frame (LEFT at exposure 18, 2026-11-28)."""
+    """Short exposures under 60 Hz lights pulse frame to frame ."""
     steady = [120, 121, 119, 120, 122, 120, 119, 121]
     pulsing = [80, 150, 95, 160, 70, 140, 90, 155]
     assert ct.pulsing(steady) < 0.02

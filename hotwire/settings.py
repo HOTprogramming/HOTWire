@@ -159,8 +159,7 @@ class Settings:
                 s.devices = [Device.from_dict(d) for d in v]
             elif k in cls.__dataclass_fields__:
                 setattr(s, k, v)
-        # 0.5.3: the old battery color defaults (yellow < 12.3 V, red < 12.0 V) showed a healthy
-        # battery yellow. Saved files still have them: move them to the new defaults.
+        # Saved files may hold the earlier battery defaults (12.3 / 12.0 V): use the current ones.
         if (s.battery_warn_v, s.battery_low_v) == (12.3, 12.0):
             s.battery_warn_v, s.battery_low_v = 11.5, 11.0
         return s

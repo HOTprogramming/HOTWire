@@ -105,7 +105,7 @@ def test_destination_rules(tmp_path):
     assert logsync.destination("S", "SC", rf2) == Path("S/SC/2026-11-18/2026-11-18_10-00-00/rio.hoot")
     rf3 = logsync.RemoteFile("/l/x.hoot", "x.hoot", 1, 0)
     assert logsync.destination("S", "SC", rf3, today="2026-11-19") == Path("S/SC/2026-11-19/x.hoot")
-    # 2027 SystemCore names (seen on the robot 2026-11-19)
+    # 2027 SystemCore names
     w = logsync.RemoteFile("/l/WPILIB_20261118_234315.wpilog", "WPILIB_20261118_234315.wpilog", 1, 0)
     assert logsync.destination("S", "SC", w) == Path("S/SC/2026-11-18/WPILIB_20261118_234315.wpilog")
     wm = logsync.RemoteFile("/l/WPILIB_20270315_141022_MIGA_Q12.wpilog", "WPILIB_20270315_141022_MIGA_Q12.wpilog", 1, 0)
@@ -114,7 +114,7 @@ def test_destination_rules(tmp_path):
     assert logsync.destination("S", "SC", tbd, today="2026-11-19") == Path("S/SC/2026-11-19/WPILIB_TBD_16250975ee69675a.wpilog")
     hoot = logsync.RemoteFile("/l/2026-11-18_19-22-56/2026-11-18_19-22-57.hoot", "2026-11-18_19-22-56/2026-11-18_19-22-57.hoot", 1, 0)
     assert logsync.destination("S", "SC", hoot) == Path("S/SC/2026-11-18/2026-11-18_19-22-56/2026-11-18_19-22-57.hoot")
-    # 2026-11-25: the hoot folder was named from the robot clock before the DS set it (a day old).
+    # a hoot folder named from the robot clock before the DS set it (a day old)
     # It's dated by when the robot last wrote it (UTC, like WPILIB_ names), so it lands with
     # its session's WPILIB_20261126_000038.wpilog.
     from datetime import datetime, timezone
@@ -131,7 +131,7 @@ def test_is_match_log():
     def rf(rel):
         return logsync.RemoteFile("/l/" + rel, rel, 1, 0)
 
-    # real names seen on the SystemCore 2026-11-19: practice logs
+    # real names seen on the SystemCore: practice logs
     for rel in (
         "WPILIB_20261111_224934.wpilog",
         "WPILIB_TBD_16250975ee69675a.wpilog",
@@ -260,7 +260,7 @@ def test_control_word():
 def test_control_word_struct_2027():
     from hotwire.robotstate import decode_control_word_struct
 
-    # value read from the real SystemCore on 2026-11-19: disabled, no DS
+    # value read from the real SystemCore: disabled, no DS
     d = decode_control_word_struct(b"\x00" * 8)
     assert d and not d["enabled"] and not d["fms_attached"] and not d["ds_attached"] and d["mode"] == "unknown"
     # enabled teleop with FMS + DS, opModeHash in the low bits must not leak into the flags
@@ -491,13 +491,13 @@ def test_2027_starter_checks():
     """The 2027 starter file is valid and passes a made-up healthy Biocore pit test."""
     cfg = pc.load(Path(__file__).parents[1] / "examples" / "pit_checks_2027.yaml")
     assert not cfg.errors, cfg.errors
-    assert len(cfg.checks) == 6 and all(c.start_step for c in cfg.checks)
+    assert len(cfg.checks) == 7 and all(c.start_step for c in cfg.checks)
     names = ["Intake stow", "Intake deploy and roll in", "Intake outtake", "Drive forward slowly",
-             "Drive back slowly", "Turn slowly"]  # fmt: skip
-    starts = [1.0, 4.0, 9.0, 13.0, 15.0, 17.0]
+             "Drive back slowly", "Turn slowly", "Shooter spin up"]  # fmt: skip
+    starts = [1.0, 4.0, 9.0, 13.0, 15.0, 17.0, 20.0]
     rec: dict = {t: [] for t in cfg.all_topics()}
-    rec["/HOT/Pit/Step"] = [(s, f"{i + 1}/6 {n} (running)") for i, (s, n) in enumerate(zip(starts, names))]
-    for k in range(0, 2100):
+    rec["/HOT/Pit/Step"] = [(s, f"{i + 1}/7 {n} (running)") for i, (s, n) in enumerate(zip(starts, names))]
+    for k in range(0, 2400):
         t = k / 100
         deployed = 4.0 + 1.5 <= t < 13.0
         rec["/HOT/Pit/Intake/PivotPosition"].append((t, 0.07 if deployed else 0.61))
@@ -507,7 +507,14 @@ def test_2027_starter_checks():
         rec["/HOT/Pit/Intake/RollerAmps"].append((t, 10.0))
         rec["/HOT/Pit/Drive/Speed"].append((t, 0.3 if 13.0 <= t < 14.0 or 15.0 <= t < 16.0 else 0.0))
         rec["/HOT/Pit/Drive/TurnRate"].append((t, 0.5 if 17.0 <= t < 19.0 else 0.0))
-        rec["/HOT/Pit/Drive/TotalAmps"].append((t, 4.0))  # ~ the real robot on 2026-11-28 (1.1 mAh per 1 s step)
+        rec["/HOT/Pit/Drive/TotalAmps"].append((t, 4.0))  # ~ the real robot (1.1 mAh per 1 s step)
+        fly = 48.0 * min(1.0, max(0.0, t - 20.0)) if t >= 20.0 else 0.0  # reaches 48 rps in 1 s
+        amps = 40.0 if 20.0 <= t < 21.0 else 15.0 if t >= 21.0 else 0.0
+        rec["/HOT/Pit/Shooter/FlywheelVelocity"].append((t, fly))
+        rec["/HOT/Pit/Shooter/FlywheelAmps"].append((t, 3 * amps))
+        for m in (1, 2, 3):
+            rec[f"/HOT/Pit/Shooter/Motor{m}Velocity"].append((t, fly))
+            rec[f"/HOT/Pit/Shooter/Motor{m}Amps"].append((t, amps))
     res = an.analyze(cfg, rec, final=True)
     assert all(r.status == "pass" for r in res), an.report_text(res)
 
@@ -515,7 +522,7 @@ def test_2027_starter_checks():
 def test_match_hoot_goes_to_the_match_folder(tmp_path):
     """A .hoot (named from the robot's LOCAL clock) that started with an FMS match log (UTC name)
     goes to <EVENT>/<MATCH>/ too; practice ones stay in the date folder. The robot's time zone is
-    learned from the logs (here UTC-5, like the 2026-11-28 shop logs)."""
+    learned from the logs (here UTC-5)."""
     from datetime import timedelta
 
     def rf(rel, mtime=1_790_000_000):

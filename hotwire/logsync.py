@@ -99,8 +99,8 @@ class SSHRemoteFS:
 
     def open_read(self, path):
         f = self.sftp.open(path, "rb")
-        # Unbounded prefetch (one request per 32 KB of the whole file) stalled the
-        # SystemCore's sftp-server on a 375 MB log (2026-11-19). Keep 64 in flight.
+        # Unbounded prefetch (one request per 32 KB of the whole file) stalls the
+        # SystemCore's sftp-server on big logs. Keep 64 in flight.
         f.prefetch(self.sftp.stat(path).st_size, max_concurrent_requests=64)
         return f
 

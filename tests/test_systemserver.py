@@ -15,7 +15,7 @@ os.environ.setdefault("HOTWIRE_HOME", tempfile.mkdtemp(prefix="hotwire_sys_"))
 from hotwire.systemserver import SystemReader, control_word_from_proto, decode_control  # noqa: E402
 from tests.test_nt_fake_robot import BACKENDS, _ports, client, start_fake, wait_for  # noqa: E402
 
-# Real ProtobufControlData messages from the Driver Station's log, 2026-11-25 (FIRST_DS_20261126_001646)
+# Real ProtobufControlData messages from a Driver Station log
 REAL = {
     "1a0e08ffff01183f220600010001000028a68002": (0x8026, "utility", False),
     "1a0e08ffff01183f2206000100010000212bfb1895ffffff0228a48002": (0x8024, "teleoperated", False),

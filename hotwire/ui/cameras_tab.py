@@ -62,7 +62,7 @@ from hotwire.ui.common import Job, STATUS_COLORS
 NT_ROOT = "/HOTVision"
 # Subtables under a camera that aren't pipelines (no stream): camera health from the heartbeat
 NOT_PIPELINES = {"status"}
-# apriltag topics taken from every NT update while measuring (HOTVision publishes the last two since 0.7)
+# apriltag topics taken from every NT update while measuring (the last two need a recent HOTVision)
 POSE_KEYS = ("robot_pose2d", "decision_margin_mean", "reproj_error_px")
 PENDING_FILE = "camera_tune_pending.json"
 PANEL_W = 400
@@ -830,7 +830,6 @@ class CamerasTab(QWidget):
         backup = self._backup_needed(dev)
         # this session's change: mark it BEFORE the pending entry is written in the background, or the
         # crash-recovery check (every second) sees a pending camera it doesn't own and asks about it
-        # (seen 2026-11-28: "Camera tuning wasn't finished" right after Apply)
         self.owned.add(cam)
 
         def work(job):

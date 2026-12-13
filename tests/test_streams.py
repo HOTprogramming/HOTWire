@@ -89,7 +89,7 @@ def test_live_stream():
 
 def test_slow_ui_drops_frames_instead_of_queueing():
     """The UI doesn't run for 3 s (busy, or the window in the background): frames must be dropped,
-    not queued. Before 2026-11-28 they queued up and HOTWire grew to 51 GB."""
+    not queued."""
     app = QApplication.instance() or QApplication([])
     stop = threading.Event()
     threading.Thread(target=serve, args=(15832, False, stop), daemon=True).start()

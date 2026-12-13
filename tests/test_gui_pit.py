@@ -43,7 +43,7 @@ def test_pick_checks_file_on_the_tab_and_wrong_file_hint(tmp_path, monkeypatch):
         assert ctx.settings.pit_config == str(f2027)
         assert Settings.load().pit_config == str(f2027)
         assert [tab.cfg_combo.itemData(i) for i in range(tab.cfg_combo.count())] == [str(f2027), str(f2026)]
-        assert "2027" in tab.cfg_label.text() and len(tab.cfg.checks) == 6
+        assert "2027" in tab.cfg_label.text() and len(tab.cfg.checks) == 7
         tab._cfg_picked(1)  # and back to the 2026 file from the list
         assert ctx.settings.pit_config == str(f2026)
 

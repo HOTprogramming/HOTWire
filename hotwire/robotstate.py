@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from hotwire.nt4 import NT4Client
 
 # Where the robot publishes its Driver Station state:
-# * 2027 / SystemCore: /DriverStation/ControlWord, a struct (8 raw bytes). Schema read
-#   from the robot on 2026-11-19 (/.schema/struct:ControlWord):
+# * 2027 / SystemCore: /DriverStation/ControlWord, a struct (8 raw bytes). Schema
+#   (/.schema/struct:ControlWord):
 #     uint64 opModeHash:56; enum{unknown=0,autonomous=1,teleoperated=2,utility=3}
 #     uint64 robotMode:2; bool enabled:1; bool eStop:1; bool fmsAttached:1; bool dsAttached:1;
 #   Bitfields pack from the least significant bit of the little-endian uint64.

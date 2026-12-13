@@ -155,7 +155,7 @@ def spikes(c: float, events: list[tuple[float, float]], tau: float = 0.15) -> fl
 
 
 # One cycle of the robot's pit test routine (Rebuilt_Systemcore getPitTestRoutine), with the
-# values measured on the real robot on 2026-11-24. Times are when the driver pressed 'back'.
+# values measured on the real robot. Times are when the driver pressed 'back'.
 EXTEND, AGITATE, RETRACT = 2.0, 4.5, 7.0
 INDEX_ON, INDEX_OFF = 9.0, 12.0
 BATTER, CLIMB_POLE, PASSING, HOOD_DOWN = 13.0, 15.5, 17.5, 19.5
@@ -191,7 +191,7 @@ def pit_signals(t: float) -> dict:
         v[f"/HOT/Indexer/{k}/Indexer{k}Supply Current"] = (9.0 if level(c, kick_steps) > 0 else 0.0) + spikes(
             c, [(INDEX_ON, 80), (FIRE, 70)]
         )
-    # shooter: Left Top publishes only 0 (like the real robot on 2026-11-24); stop() lets the wheels coast
+    # shooter: Left Top publishes only 0 (like a missing motor); stop() lets the wheels coast
     shot_steps = [(BATTER, 39), (CLIMB_POLE, 41.2), (PASSING, 71), (FIRE, 39)]
     if HOOD_DOWN <= c < FIRE:
         sv = track(HOOD_DOWN, shot_steps, 0.25) * math.exp(-(c - HOOD_DOWN) / 1.5)
@@ -649,7 +649,7 @@ def main():
 
 
 # CTRE's alerts as robot code's AlertableCollection("CTRE") shows them on the SystemCore server
-# (names and CTRE's levels as seen on the robot 2026-12-12)
+# (names and CTRE's levels as seen on the robot)
 FAKE_CTRE = {'Talon FX 10 ("RF")': "talon", 'Talon FX 16 ("RF")': "talon", 'CANcoder 47 ("RF")': "cancoder",
              'Talon FX 17 ("can_s0")': "talon"}
 CTRE_KINDS = {

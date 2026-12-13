@@ -2,15 +2,15 @@
 
 The SystemCore OS runs a second NT4 server next to robot code's (5810). It's there whether
 robot code runs or not, so HOTWire can see the robot's state, battery, disk and health while
-robot code is stopped, crashed or being deployed. Listed on the robot 2026-11-25
-(tools/nt_topics.py --port 6810). HOTWire only subscribes, never publishes (rule 6).
+robot code is stopped, crashed or being deployed (list it with tools/nt_topics.py --port 6810).
+HOTWire only subscribes, never publishes (rule 6).
 
 Topics used:
   /Netcomm/Control/ControlData   proto:mrc.proto.ProtobufControlData. Field 5 = ControlWord
                                  (uint32): bit 0 enabled, bits 1-2 mode (1 auto, 2 teleop,
                                  3 utility), bit 3 e-stop, bit 4 FMS attached, bit 5 DS attached.
-                                 Bits 0-3 and 5 checked against the Driver Station's logs of the
-                                 same sessions (2026-11-04 to 11-25); bit 4 (FMS) follows the same
+                                 Bits 0-3 and 5 checked against the Driver Station's logs;
+                                 bit 4 (FMS) follows the same
                                  order as robot code's ControlWord struct but has NOT been seen
                                  with a real FMS yet. So FMS from here only ever ADDS the field lock.
   /sys/...                       battery (V), storage/storageavail/storagetotal (bytes), cpu (%),

@@ -1,28 +1,18 @@
 # HOT 67 pit test checks for the 2027 robot code (2027_Biocore, PitTestOpMode).
 #
-# STARTER FILE: the limits below are loose placeholders, only to prove that recording, live
-# grading and "Analyze a log file" work end to end. Replace them with "Learn limits from this
-# run..." after a few runs on a healthy robot.
+# Limits are loose placeholders: use "Learn limits from this run..." on a healthy robot.
 #
-# How it works
-#   1. Plug in the tether (the radio is too slow for the camera streams), open HOTWire > Pit Test.
-#      Leave "Auto: record when the robot starts its pit test" ticked (on by default).
-#   2. Driver Station: Utility mode, pick "Pit Test", enable. Hold BOTH driver triggers: the steps
-#      run on their own, and HOTWire starts recording at step 1 and stops after the last one.
-#      Letting go pauses (motors stop); holding again restarts that step, and HOTWire grades its
-#      last full attempt. A step that doesn't reach its goal in time ends as "timed out" (fail).
-#   3. Each check below gets pass / warn / fail; the report is saved in PitTests/<time>/.
-#   Older robot code (d-pad, no HOT/Pit/State): press "Record manually", step with the d-pad,
-#   then "Stop & analyze".
+# 1. Tether in, HOTWire > Pit Test open (Auto recording on).
+# 2. Driver Station: Utility, "Pit Test", enable, hold BOTH driver triggers. Letting go pauses;
+#    holding again restarts the step, and its last full attempt is graded.
+# 3. The report is saved in PitTests/<time>/.
 #
-# Each check starts when the robot's step name (HOT/Pit/Step, e.g. "2/6 Intake deploy and roll
-# in (running)") starts with its start_step, so checks can't get matched to the wrong step.
-#
-# The readings come from HOT/Pit/...: the robot sends them to NetworkTables ONLY while the Pit
-# Test opmode runs (Intake.showLive, Drivetrain.showLive, Shooter.showLive). Everything else is in the robot log.
-# Units: pivot = rotations (stowed 0.61, deployed 0.07; smaller is further out), roller = rotations/s,
-# drive speed = m/s, turn rate = rad/s, flywheel = rotations/s, amps = supply current.
-# Between steps the intake's idle stows it (pivot back to 0.61, rollers off).
+# Each check starts when HOT/Pit/Step begins with its start_step. The HOT/Pit/... readings are only
+# on NetworkTables while the Pit Test runs.
+# Keys: peak_max, peak_min, steady: [lo, hi], final + tolerance, settle_to + tolerance + within,
+# overshoot_max, min, max, mah_max (charge drawn), rise_max (counter growth).
+# Units: pivot = rotations (stowed 0.61, deployed 0.07), roller and flywheel = rotations/s,
+# drive speed = m/s, turn rate = rad/s, amps = supply current.
 
 defaults:
   warn_margin: 0.10      # up to 10 % past a limit = warn, more = fail
@@ -31,10 +21,7 @@ defaults:
 
 step_signal: HOT/Pit/Step
 
-# Cameras: while recording, HOTWire also checks every camera HOTVision publishes (connected the
-# whole time, capture fps, no camera restarts or stalled frames, pictures arrive on its stream)
-# and HOTVision / the Jetson (heartbeat running, no new USB disconnects, not throttled).
-# List the cameras the robot must have, so a missing one fails instead of being skipped:
+# Cameras and the Jetson are checked while recording. List the cameras that must be there:
 cameras:
   # expect: [FRONT, LEFT, BACK_LEFT, BACK_RIGHT]
   min_fps: 30            # lowest capture fps allowed during the test
@@ -42,13 +29,8 @@ cameras:
   stream: true           # watch each camera's stream for a few seconds
 # cameras: false         # turns the camera checks off
 
-# Motor faults: while recording, HOTWire also reads every CTRE device's alerts (motors, CANcoders,
-# the Pigeon; robot code's AlertableCollection, shown on the SystemCore's own server, port 6810).
-# An active fault (e.g. RotorFault1, BadMagnet) or a device that drops off CAN fails; a sticky
-# fault or a reset warns. This catches a faulted motor that just sits there while its partner does
-# the work (the mechanism checks would still pass).
-# The alerts only give the CAN id and bus, so `names` gives them the robot's names
-# (from 2027_Biocore_Base: IntakeConstants, ShooterConstants, CompBotTunerConstants).
+# Motor faults from CTRE's alerts: an active fault or a device off CAN fails, a sticky fault or a
+# reset warns. The alerts only give the CAN id and bus, so `names` maps them to the robot's names.
 motors:
   names:
     "Talon FX 16 (RF)": Intake/Pivot
@@ -75,9 +57,8 @@ motors:
   # expect: [Intake/Pivot, Intake/Roller, Shooter/Flywheel, Shooter/Flywheel2]  # a missing device fails
 # motors: false          # turns the motor fault checks off
 
-# CAN bus health: every bus the robot publishes (HOT/CAN/<bus>/...: RF, DT, can_s0). Use above
-# max_util_pct, the error count going up more than max_errors, the bus-off count going up, or a
-# state other than ErrorActive fails; the transmit buffer filling up warns.
+# CAN bus health (HOT/CAN/<bus>/...): too much use, errors or bus-off going up, or a state other
+# than ErrorActive fails; the transmit buffer filling up warns.
 can:
   max_util_pct: 70       # bus use, %
   max_errors: 0          # how much the error count may go up during the test
@@ -109,15 +90,15 @@ checks:
     window: 2.0
     expect:
       pivot_pos:  { final: 0.61, tolerance: 0.05 }
-      pivot_amps: { peak_max: 100, mah_max: 20 }   # charge drawn; mah_max limits are ~3x the 2026-11-28 run: Learn tightens them
+      pivot_amps: { peak_max: 100, mah_max: 20 }   # ~3x a good run
       roller_vel: { steady: [-5, 5] }
 
   - name: 2 Intake deploy and roll in
     start_step: "2/7"
-    window: 4.0            # deploy took ~1.5 s on 2026-11-25, then the rollers spin up
+    window: 4.0            # deploy ~1.5 s, then the rollers spin up
     expect:
       pivot_pos:   { final: 0.07, tolerance: 0.05 }
-      pivot_amps:  { peak_max: 100, mah_max: 20 }   # 6 mAh on 2026-11-28
+      pivot_amps:  { peak_max: 100, mah_max: 20 }   # 6 mAh
       roller_vel:  { final: 60, tolerance: 10 }
       roller_amps: { peak_max: 100, mah_max: 25 }   # 8.7 mAh
 
@@ -147,17 +128,16 @@ checks:
     start_step: "6/7"
     window: 2.0            # 0.5 rad/s counterclockwise for 2 s
     expect:
-      turn_rate:  { steady: [0.1, 0.7] }   # open-loop drive: the robot turns ~0.2 rad/s (2026-11-28)
+      turn_rate:  { steady: [0.1, 0.7] }   # open-loop drive: ~0.2 rad/s
       drive_amps: { peak_max: 200, mah_max: 8 }     # 2.3 mAh
 
   - name: 7 Shooter spin up
     start_step: "7/7"
-    window: 3.0            # 48 rps; motors 10 + 11 got there in ~1 s on 2026-12-12 (40 A peak each)
+    window: 3.0            # 48 rps, reached in ~1 s
     expect:
       flywheel_vel:  { final: 48, tolerance: 3 }
       flywheel_amps: { peak_max: 150 }
-      # Each motor on its own: the flywheel still reaches speed with one motor dead, so check that
-      # every motor turns and pushes. Motor 9 read 0 rps and 0 A on 2026-12-12 (RotorFault1).
+      # each motor on its own: the flywheel still reaches speed with one motor dead
       fly1_vel:  { final: 48, tolerance: 3 }
       fly2_vel:  { final: 48, tolerance: 3 }
       fly3_vel:  { final: 48, tolerance: 3 }
