@@ -133,6 +133,18 @@ def test_request_folder(tmp_path):
     assert "(near the reported time)" in md  # the DS battery dip / link loss at 0:22-0:23
 
 
+def test_request_copies_the_matchs_jetson_journal(tmp_path):
+    log = match_folder(tmp_path)
+    (log.parent / "jetson").mkdir()
+    (log.parent / "jetson" / "boot_007_aaaaaaaa.txt").write_text("== kernel\nusb 1-2: USB disconnect\n")
+    (log.parent / "jetson" / "boot_007_aaaaaaaa.journal.gz").write_bytes(b"x")  # big one: not copied
+    folder = make(tmp_path, log)
+    assert ac.load(folder).jetson_journal == ["jetson_boot_007_aaaaaaaa.txt"]
+    assert "USB disconnect" in (folder / "jetson_boot_007_aaaaaaaa.txt").read_text()
+    assert not list(folder.glob("*.journal.gz"))
+    assert "jetson_boot_007_aaaaaaaa.txt" in (folder / ac.REQUEST_MD).read_text(encoding="utf-8")
+
+
 def test_no_build_info(tmp_path):
     folder = make(tmp_path, match_folder(tmp_path, build=None))
     r = ac.load(folder)

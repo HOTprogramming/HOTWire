@@ -322,6 +322,7 @@ class LogsTab(QWidget):
             boots = len(r.copied) // 2
             if boots:
                 ctx.log(f"Jetson journal: {boots} boot(s) copied to {folders.base(s.save_folder, dev.name, event) / jetsonjournal.FOLDER}")
+                self.copy_ds_logs()  # and next to their match logs
             if r.note and (manual or r.note != self._journal_err):
                 ctx.log(f"Jetson journal: {r.note}")
             self._journal_err = r.note
@@ -354,8 +355,9 @@ class LogsTab(QWidget):
 
     # ------------------------------------------------------------ Driver Station logs
     def copy_ds_logs(self, manual: bool = False):
-        """Copies new DS logs from this laptop, and the pit tests of the hour before each match
-        log into its folder (local files only: no robot connection needed)."""
+        """Copies new DS logs from this laptop, the pit tests of the hour before each match log
+        and the Jetson journal of the match's boot into its folder (local files only: no robot
+        connection needed)."""
         s = self.ctx.settings
         if self.ds_job is not None:
             return
@@ -365,18 +367,24 @@ class LogsTab(QWidget):
         ctx = self.ctx
         event = s.event()
 
+        journal = self.journal_done
+
         def work(job):
             pits = dslogs.copy_pit_tests(s.save_folder, name, event=event)
+            boots = jetsonjournal.place(s.save_folder, name, journal, event=event)
             if not (manual or s.copy_ds_logs):
-                return [], pits
+                return [], pits, boots
             return (
                 dslogs.copy_new(s.ds_log_dir, s.save_folder, name, s.in_use_seconds, s.ds_log_days, event=event),
                 pits,
+                boots,
             )
 
         def done(out):
             self.ds_job = None
-            res, pits = out
+            res, pits, boots = out
+            for b in boots:
+                ctx.log(f"Jetson journal of boot {b.boot_id[:8]} copied next to the match log: {b.files[0].parent}")
             for c in res:
                 ctx.log(f"Driver Station log {c.action}: {c.src.name} -> {c.dest.parent}")
             for c in pits:

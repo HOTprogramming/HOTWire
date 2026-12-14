@@ -14,6 +14,13 @@ the robot is power-cycled for every match, so each match's boot is copied at the
 battery); the Jetson's own times are in the .txt header. Read-only on the Jetson: nothing is ever
 deleted there (journald caps itself). The SSH user must be in group `adm` or `systemd-journal`.
 
+Each copied boot also goes next to its match log: <match folder>/jetson/boot_<nnn>_<id8>.{journal.gz,txt}.
+The match comes from the robot log itself: HOTVision publishes the Jetson's boot id as
+/HOTVision/status/boot_id (/proc/sys/kernel/random/boot_id, the same id journalctl uses, with
+dashes), and DataLogManager records it. A match where the Jetson rebooted gets both boots. A log
+without that topic (older HOTVision, or HOTVision never started) gets nothing. Local files only:
+the boot ids found in each log are cached in <data dir>/journal_log_boots.json.
+
 To read a .journal.gz on Linux: gunzip it, then `/lib/systemd/systemd-journal-remote -o x.journal
 boot.export` and `journalctl --file x.journal`.
 """
@@ -30,6 +37,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+import os
+import shutil
+
 from hotwire import folders
 from hotwire.settings import Device, data_dir
 
@@ -38,6 +48,8 @@ MAX_BOOTS = 20  # look at the newest this many finished boots (the first sync ca
 LIST_CMD = "journalctl --list-boots --no-pager"
 NO_ACCESS = re.compile(r"not seeing messages from other users|No journal files were (found|opened)", re.I)
 BOOT_ID = re.compile(r"^[0-9a-f]{32}$")
+BOOT_ID_TOPIC = "/HOTVision/status/boot_id"  # HOTVision's health/startup.py
+MATCH_SUBFOLDER = "jetson"  # <match folder>/jetson/
 
 
 class JournalError(Exception):
@@ -224,3 +236,120 @@ def _gzip_ok(path: Path) -> bool:
         return path.stat().st_size > 0
     except (OSError, EOFError):
         return False
+
+
+# ------------------------------------------------------------------ next to the match logs
+def norm_boot_id(text: str) -> str:
+    """'1b4e28ba-2fa1-11d2-883f-0016d3cca427' (/proc) -> journalctl's form; '' if not a boot id."""
+    b = str(text).strip().lower().replace("-", "")
+    return b if BOOT_ID.match(b) else ""
+
+
+def log_boot_ids(log: str | Path) -> list[str]:
+    """The Jetson boot ids a robot log saw, in order (two = the Jetson rebooted during it)."""
+    from hotwire.pitcheck.wpilog import read_wpilog
+
+    rec, _ = read_wpilog(log, wanted_topics=[BOOT_ID_TOPIC], string_topics=[BOOT_ID_TOPIC])
+    out: list[str] = []
+    for _, v in rec.get(BOOT_ID_TOPIC, []):
+        b = norm_boot_id(v)
+        if b and b not in out:
+            out.append(b)
+    return out
+
+
+class LogBoots:
+    """Cache of log_boot_ids per log (keyed by path, size and mtime): <data dir>/journal_log_boots.json."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or (data_dir() / "journal_log_boots.json")
+        try:
+            self.data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.data = {}
+        self.changed = False
+
+    def get(self, log: Path) -> list[str]:
+        st = log.stat()
+        key = f"{st.st_size}:{int(st.st_mtime)}"
+        e = self.data.get(str(log))
+        if e and e.get("key") == key:
+            return e["boots"]
+        try:
+            boots = log_boot_ids(log)
+        except (OSError, ValueError):
+            boots = []
+        self.data[str(log)] = {"key": key, "boots": boots}
+        self.changed = True
+        return boots
+
+    def save(self) -> None:
+        if self.changed:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
+            tmp.replace(self.path)
+            self.changed = False
+
+
+@dataclass
+class Placed:
+    boot_id: str
+    log: Path
+    files: list[Path]  # copies in <match folder>/jetson/
+
+
+def copied_boots(done: Done) -> dict[str, list[Path]]:
+    """boot id -> its files on the laptop, from every Jetson in Settings."""
+    out: dict[str, list[Path]] = {}
+    for dev in list(done.data.values()):
+        for bid, e in list(dev.get("boots", {}).items()):
+            files = [Path(f) for f in e.get("files") or []]
+            if files and all(f.exists() for f in files):
+                out[bid] = files
+    return out
+
+
+def place(
+    save_folder: str | Path,
+    device: str,
+    done: Done,
+    cache: LogBoots | None = None,
+    event: str = "",
+    max_logs: int = 60,
+) -> list[Placed]:
+    """Copies each copied Jetson boot into <match folder>/jetson/ of every FMS match log (of
+    `device`, the robot) whose /HOTVision/status/boot_id is that boot. Copies, never moves; skips
+    files already there. Looks at the newest max_logs match logs."""
+    from hotwire import dslogs
+
+    if not str(save_folder).strip():
+        return []
+    boots = copied_boots(done)
+    base = folders.base(save_folder, device, event)
+    if not boots or not base.is_dir():
+        return []
+    cache = cache or LogBoots()
+    logs = [p for p in base.rglob("*.wpilog") if dslogs.MATCH_LOG_RE.match(p.name)]
+    logs.sort(key=lambda p: dslogs.name_time(p.name) or datetime.min, reverse=True)
+    out: list[Placed] = []
+    try:
+        for log in logs[:max_logs]:
+            for bid in cache.get(log):
+                if bid not in boots:
+                    continue
+                dest_dir = log.parent / MATCH_SUBFOLDER
+                new = []
+                for src in boots[bid]:
+                    dest = dest_dir / src.name
+                    if dest.exists() and dest.stat().st_size == src.stat().st_size:
+                        continue
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    part = dest.with_name(dest.name + ".part")
+                    shutil.copy2(src, part)
+                    os.replace(part, dest)
+                    new.append(dest)
+                if new:
+                    out.append(Placed(bid, log, new))
+    finally:
+        cache.save()
+    return out

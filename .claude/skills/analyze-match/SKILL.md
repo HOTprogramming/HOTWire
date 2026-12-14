@@ -57,7 +57,10 @@ to 12 topics; long windows come back bucketed (min / max / last).
    - mechanism: that subsystem's supply current, velocity, position, faults and state strings;
      compare against what the command should have done
    - comms: DS `HasTcpConn`, lost packets, `ControlDataNotUpdating`, robot code restarts
-   - vision: `/HOTVision/<cam>/...` connected, fps, frame age; heartbeat; HOTVision events
+   - vision: `/HOTVision/<cam>/...` connected, fps, frame age; heartbeat; HOTVision events.
+     If the request folder has `jetson_boot_*.txt` (the Jetson's journal for that match: kernel
+     and HOTVision lines), read it for camera disconnects (USB resets), crashes and restarts. Its
+     times are seconds since the Jetson booted; line them up with `heartbeat/jetson_uptime_s`.
    - auto: the opmode, enable times, drive velocities and pose, mechanism states during auto
 4. **Read the code that ran.** `code` prints the repo and commit (found by the commit in the log,
    so it works whichever repo the robot used). List files with `git ls-tree`, read with

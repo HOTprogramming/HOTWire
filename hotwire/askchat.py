@@ -10,6 +10,8 @@ Request folder: <requests dir>/<YYYYmmdd_HHMMSS>_<match>/
     request.md     the same, for people
     robot.wpilog   copy of the robot log, ds.wpilog copy of the Driver Station log (so the folder
                    can move to another laptop; logs over COPY_MAX_BYTES are only referenced)
+    jetson_boot_<nnn>_<id8>.txt   the Jetson's journal (kernel + HOTVision) of the boot(s) during the
+                   match, when HOTWire put it in <match folder>/jetson/ (jetsonjournal.place)
     report.md      written by Claude (the skill)
 Requests dir: <HOTWire checkout>/analysis_requests (git-ignored) when HOTWire runs from the repo,
 else <save folder>/AskChat.
@@ -247,6 +249,7 @@ class Request:
     enabled: str = ""
     findings: list[dict] = field(default_factory=list)
     hotwire_version: str = ""
+    jetson_journal: list[str] = field(default_factory=list)  # file names in the folder
 
 
 def requests_dir(save_folder: str | Path) -> Path:
@@ -382,6 +385,7 @@ def create(
         enabled=a.enabled,
         findings=[asdict(f) for f in a.findings],
         hotwire_version=__version__,
+        jetson_journal=[copy(t, f"jetson_{t.name}") for t in sorted((log.parent / "jetson").glob("boot_*.txt"))],
     )
     (folder / REQUEST_JSON).write_text(json.dumps(asdict(req), indent=1), encoding="utf-8")
     (folder / REQUEST_MD).write_text(request_text(req), encoding="utf-8")
@@ -401,6 +405,8 @@ def request_text(r: Request) -> str:
         f"- Robot log: {r.log}" + (f" (copy: {r.robot_copy})" if r.robot_copy else ""),
         f"- Driver Station log: {r.ds_log or 'none'}" + (f" (copy: {r.ds_copy})" if r.ds_copy else ""),
         f"- Robot enabled: {r.enabled}",
+        f"- Jetson journal (kernel + HOTVision, times = seconds since the Jetson booted): "
+        + (", ".join(j for j in r.jetson_journal if j) or "none"),
         "",
         "## What the students reported",
         "",

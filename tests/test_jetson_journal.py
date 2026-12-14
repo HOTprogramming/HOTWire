@@ -144,3 +144,69 @@ def test_only_the_newest_boots_on_the_first_sync(tmp_path):
     r = jj.pull(FakeConn(listing), dev(), str(tmp_path), jj.Done(tmp_path / "d.json"), max_boots=5)
     assert len(r.copied) == 10  # 5 boots x 2 files, the newest 5
     assert any(ids[-1][:8] in n for n in r.copied) and not any(ids[0][:8] in n for n in r.copied)
+
+
+# ------------------------------------------------------------------ next to the match logs
+def _log_with_boots(path, boot_ids):
+    """A robot .wpilog where /HOTVision/status/boot_id took these values (HOTVision's dashed form)."""
+    import struct
+
+    def rec(eid, ts, payload):
+        return bytes([0b0111_1111]) + struct.pack("<IIQ", eid, len(payload), ts) + payload
+
+    def s(x):
+        b = x.encode()
+        return struct.pack("<I", len(b)) + b
+
+    out = b"WPILOG" + struct.pack("<HI", 0x0100, 0)
+    out += rec(0, 0, b"\x00" + struct.pack("<I", 1) + s("NT:/HOTVision/status/boot_id") + s("string") + s(""))
+    for i, b in enumerate(boot_ids):
+        dashed = f"{b[:8]}-{b[8:12]}-{b[12:16]}-{b[16:20]}-{b[20:]}"
+        out += rec(1, (i + 1) * 1_000_000, dashed.encode())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(out)
+    return path
+
+
+def test_norm_boot_id():
+    assert jj.norm_boot_id("1B4E28BA-2FA1-11D2-883F-0016D3CCA427\n") == "1b4e28ba2fa111d2883f0016d3cca427"
+    assert jj.norm_boot_id("") == "" and jj.norm_boot_id("not-a-boot") == ""
+
+
+def test_boots_go_next_to_their_match_logs(tmp_path):
+    save = tmp_path / "save"
+    done = jj.Done(tmp_path / "done.json")
+    jj.pull(FakeConn(), dev(), str(save), done)  # boots a (-2) and b (-1); c is current
+    robot = save / "SystemCore" / "MIGA"
+    q12 = _log_with_boots(robot / "Q12" / "FRC_20261210_184000_MIGA_Q12.wpilog", [IDS[0]])
+    q13 = _log_with_boots(robot / "Q13" / "FRC_20261210_191000_MIGA_Q13.wpilog", [IDS[1], IDS[2]])
+    q14 = _log_with_boots(robot / "Q14" / "FRC_20261210_193000_MIGA_Q14.wpilog", [])  # older HOTVision
+    _log_with_boots(save / "SystemCore" / "2026-12-10" / "FRC_20261210_170000.wpilog", [IDS[0]])  # not a match
+
+    cache = jj.LogBoots(tmp_path / "cache.json")
+    placed = jj.place(str(save), "SystemCore", done, cache)
+    assert {(p.boot_id, p.log.name) for p in placed} == {(IDS[0], q12.name), (IDS[1], q13.name)}
+    assert sorted(f.name for f in (q12.parent / "jetson").iterdir()) == ["boot_001_aaaaaaaa.journal.gz", "boot_001_aaaaaaaa.txt"]
+    assert sorted(f.name for f in (q13.parent / "jetson").iterdir()) == ["boot_002_bbbbbbbb.journal.gz", "boot_002_bbbbbbbb.txt"]
+    assert not (q14.parent / "jetson").exists()
+    assert not (save / "SystemCore" / "2026-12-10" / "jetson").exists()
+    assert (save / "Jetson" / "journal" / "boot_001_aaaaaaaa.txt").exists()  # copied, not moved
+
+    # nothing new: nothing copied, and the logs aren't read again (cache)
+    assert jj.LogBoots(tmp_path / "cache.json").data[str(q13)]["boots"] == [IDS[1], IDS[2]]
+    assert jj.place(str(save), "SystemCore", done, jj.LogBoots(tmp_path / "cache.json")) == []
+
+    # the Jetson reboots: Q13's second boot is copied and joins it
+    later = f"-2 {IDS[1]} x—y\n-1 {IDS[2]} x—y\n 0 {IDS[3]} x—y\n"
+    jj.pull(FakeConn(later), dev(), str(save), done)
+    placed = jj.place(str(save), "SystemCore", done, jj.LogBoots(tmp_path / "cache.json"))
+    assert [(p.boot_id, p.log.name) for p in placed] == [(IDS[2], q13.name)]
+    assert len(list((q13.parent / "jetson").iterdir())) == 4
+
+
+def test_place_event_folder(tmp_path):
+    done = jj.Done(tmp_path / "done.json")
+    jj.pull(FakeConn(), dev(), str(tmp_path), done, event="Midland")
+    log = _log_with_boots(tmp_path / "Midland" / "Q1" / "FRC_20261210_184000_MIGA_Q1.wpilog", [IDS[1]])
+    placed = jj.place(str(tmp_path), "SystemCore", done, jj.LogBoots(tmp_path / "c.json"), event="Midland")
+    assert [p.log for p in placed] == [log] and len(list((log.parent / "jetson").iterdir())) == 2
