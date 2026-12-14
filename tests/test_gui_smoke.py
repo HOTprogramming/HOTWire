@@ -81,13 +81,13 @@ def test_gui_smoke(tmp_path):
         st = w.signals_tab
         w.show_tab(st)
         spin(1.2)
-        st.area.add_signals(["/HOT/Robot/BatteryVoltage", "/HOT/Drive/TotalCurrent"])
+        st.area.add_signals(["/HOT/Robot/BatteryVolts", "/HOT/Drive/TotalCurrent"])
         spin(1.5)
         assert st.buffer.arrays("/HOT/Drive/TotalCurrent")[0].size > 10  # send-all samples arrived
         a, b = st.area.x_range()
         assert abs(b - st._live_now()) < 0.5  # following "now"
         assert st.list_panel._items, "signal tree is empty"
-        assert st.unit("/HOT/Robot/BatteryVoltage") == "volt"  # from the topic's "unit" property
+        assert st.unit("/HOT/Robot/BatteryVolts") == "volt"  # from the topic's "unit" property
         assert st.unit("/HOT/Drive/TotalCurrent") == ""  # no property: unitless, not guessed
         # Values panel: a column the user widened keeps its width
         vt = st.values.tree

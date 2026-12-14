@@ -64,6 +64,10 @@ A mentor then opens it in **Claude Code in VS Code** on their own Claude plan: *
 - **Run it in the HOTWire window**: `/analyze-match` lives in the HOTWire repo (`.claude/skills/`), so run it in VS Code with the HOTWire folder open, not the robot code's window (there it doesn't exist, and Claude just does something else).
 - **Needs**: the HOTWire repo with its `.venv` (`install.bat`) and Claude Code in VS Code on the laptop where the mentor runs it.
 
+## New robot
+
+What to set up for the Pre-match, Pit Test and Analysis tabs on a new robot (robot code topics, Settings, the pit checks YAML): [docs/new-robot.md](docs/new-robot.md).
+
 ## Development
 
 ```powershell

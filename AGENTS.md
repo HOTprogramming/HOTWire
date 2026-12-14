@@ -60,6 +60,7 @@ hotwire/
 tools/fake_robot.py fake robot NT server (+ --system for port 6810, --web-port for HOTVision)
 tools/nt_topics.py  list a server's topics (read-only)
 docs/systemcore-diagnostics.md  the SystemCore OS server's topics
+docs/new-robot.md  setting HOTWire up for a new robot (robot code, Settings, pit checks YAML)
 examples/           pit checks for the 2026 and 2027 robots
 ```
 

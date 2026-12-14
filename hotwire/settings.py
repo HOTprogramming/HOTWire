@@ -106,8 +106,8 @@ class Settings:
     # pure-Python client; "pyntcore" or "builtin" to force one. Restart to apply.
     nt_backend: str = "auto"
     # Battery voltage shown in the header. The robot must publish it, e.g.
-    # RobotController.getBatteryVoltage() to /HOT/Robot/BatteryVoltage.
-    battery_topic: str = "/HOT/Robot/BatteryVoltage"
+    # RobotController.getBatteryVoltage() to /HOT/Robot/BatteryVolts (2027_Biocore_Base).
+    battery_topic: str = "/HOT/Robot/BatteryVolts"
     battery_warn_v: float = 11.5  # yellow below this (green from here up)
     battery_low_v: float = 11.0  # red below this: swap the battery
     jetson_snapshot_on_connect: bool = False
@@ -172,6 +172,9 @@ class Settings:
         # Saved files may hold the earlier battery defaults (12.3 / 12.0 V): use the current ones.
         if (s.battery_warn_v, s.battery_low_v) == (12.3, 12.0):
             s.battery_warn_v, s.battery_low_v = 11.5, 11.0
+        # ... and the earlier battery topic default, which robot code never published
+        if s.battery_topic == "/HOT/Robot/BatteryVoltage":
+            s.battery_topic = "/HOT/Robot/BatteryVolts"
         return s
 
     def save(self) -> None:

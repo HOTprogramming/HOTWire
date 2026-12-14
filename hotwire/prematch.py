@@ -188,8 +188,12 @@ def auto(inp: Inputs) -> Item:
     if not st.known or not st.nt_connected:
         return Item("auto", "Auto", "waiting", "-", "Robot code not connected")
     if st.mode != "autonomous":
-        return Item("auto", "Auto", "warn", name or "-",
-                    "The Driver Station isn't in Auto: switch it to Auto to see the selected auto")
+        # On the field the FMS puts the DS in Auto by itself before the match; in the pits it's
+        # whatever mode is picked on the DS, and the opmode then is that mode's (e.g. Teleop).
+        mode = {"teleoperated": "Teleop", "utility": "Utility"}.get(st.mode, st.mode or "?")
+        return Item("auto", "Auto", "warn", f"DS in {mode}",
+                    "On the field the FMS switches the Driver Station to Auto by itself. "
+                    "In the pits, switch it to Auto to see the selected auto.")
     if not name:
         return Item("auto", "Auto", "fail", "none selected", "Pick the auto on the dashboard")
     return Item("auto", "Auto", "pass", name, "Check this is the auto the drive team wants")
@@ -244,7 +248,7 @@ def can(inp: Inputs) -> Item:
         if isinstance(ok, str) and ok and ok != "OK" and status == "pass":
             status = "warn"
             lines.append(f"{b}: {ok}")
-    return Item("can", "CAN bus", status, f"peak {worst:.0f} %", "\n".join(lines))
+    return Item("can", "CAN bus", status, f"peak {worst:.0f} %", " · ".join(lines))  # one line: the tile shows every bus
 
 
 def systemcore(inp: Inputs) -> Item:

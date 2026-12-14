@@ -59,7 +59,7 @@ TOPICS = {
     "/HOT/Shooter/Hood/ShooterHoodPosition": "double",
     "/HOT/Shooter/Hood/ShooterHoodSupply Current": "double",
     "/HOT/Drive/TotalCurrent": "double",
-    "/HOT/Robot/BatteryVoltage": "double",
+    "/HOT/Robot/BatteryVolts": "double",
     "/HOT/Pit/Step": "string",  # the 2027 robot code's pit step name
 }
 for cam in ("LEFT", "FRONT", "BACK_LEFT", "BACK_RIGHT"):
@@ -88,7 +88,7 @@ for b in FAKE_BUSES:
                      ("ErrorCount", "int"), ("BusOffCount", "int"), ("TxFullCount", "int")):
         TOPICS[f"/HOT/CAN/{b}/{key}"] = typ
 # Topic properties, like a WPILib unit topic publishes ("unit" = the unit's name)
-PROPERTIES = {"/HOT/Robot/BatteryVoltage": {"unit": "volt"}}
+PROPERTIES = {"/HOT/Robot/BatteryVolts": {"unit": "volt"}}
 TYPE_IDS = {"boolean": 0, "double": 1, "int": 2, "float": 3, "string": 4, "string[]": 20, "struct:ControlWord": 5,
             "struct:Pose2d": 5, "proto:mrc.proto.ProtobufControlData": 5}  # fmt: skip
 FAKE_POSE = (4.2, 2.6, math.radians(30))  # where the fake robot stands (x m, y m, heading)
@@ -219,7 +219,7 @@ def pit_signals(t: float) -> dict:
     )
     dr = DRIVE <= c < DRIVE_END
     v["/HOT/Drive/TotalCurrent"] = (47 * math.exp(-(c - DRIVE) / 0.3) + 11 + 2 * math.sin(c * 7)) if dr else 0.5
-    v["/HOT/Robot/BatteryVoltage"] = 12.6 - 0.012 * v["/HOT/Drive/TotalCurrent"]  # sag under load
+    v["/HOT/Robot/BatteryVolts"] = 12.6 - 0.012 * v["/HOT/Drive/TotalCurrent"]  # sag under load
     v["/HOT/Pit/Step"] = pit_step(c)
     return v
 

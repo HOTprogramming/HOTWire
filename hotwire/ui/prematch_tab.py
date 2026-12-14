@@ -33,7 +33,8 @@ from hotwire.pitcheck import cameras as camcheck
 from hotwire.streams import StreamReader, http_get_json
 from hotwire.ui.common import STATUS_COLORS, Job
 
-TILE_COLS = 5
+TILE_COLS = 2  # status tiles: left half
+CAM_COLS = 2  # camera spots: right half, 2 x 2
 API_POLL_S = 5.0  # without HOTVision on NT: ask HOTVision for its cameras this often
 TILE_COLORS = {**STATUS_COLORS, "waiting": "#8a8f98", "info": "#2f74c0"}
 STATUS_WORD = {"pass": "OK", "warn": "CHECK", "fail": "FIX", "waiting": "WAIT", "info": ""}
@@ -217,14 +218,22 @@ class PrematchTab(QWidget):
         self.tile_grid.setSpacing(8)
         self.cam_grid = QGridLayout()
         self.cam_grid.setSpacing(6)
-        for c in range(prematch.CAM_SLOTS):
+        for c in range(CAM_COLS):
             self.cam_grid.setColumnStretch(c, 1)
+        for r in range((prematch.CAM_SLOTS + CAM_COLS - 1) // CAM_COLS):
+            self.cam_grid.setRowStretch(r, 1)
+        for c in range(TILE_COLS):
+            self.tile_grid.setColumnStretch(c, 1)
+
+        # left half: status tiles; right half: the camera spots (each shows its own status)
+        body = QHBoxLayout()
+        body.addLayout(self.tile_grid, 1)
+        body.addLayout(self.cam_grid, 1)
 
         lay = QVBoxLayout(self)
         lay.addWidget(self.ready)
         lay.addWidget(self.why)
-        lay.addLayout(self.tile_grid)
-        lay.addLayout(self.cam_grid, 1)
+        lay.addLayout(body, 1)
         lay.addWidget(self.note)
         ctx.tick.connect(self._tick)
         # the listed cameras have their spots from the start, before anything is checked
@@ -409,13 +418,14 @@ class PrematchTab(QWidget):
             self.cam_grid.removeWidget(w)
         for i in range(prematch.CAM_SLOTS):
             w = self.cams[order[i]] if i < len(order) else self.empty[i]
-            self.cam_grid.addWidget(w, 0, i)
+            self.cam_grid.addWidget(w, i // CAM_COLS, i % CAM_COLS)
             w.show()
         for e in self.empty[: len(order)]:
             e.hide()
 
     def _show_tiles(self):
-        keys = [it.key for it in self.items]
+        # cameras have no tile: their spot on the right shows the same status
+        keys = [it.key for it in self.items if not it.key.startswith("cam:")]
         if list(self.tiles) != keys:
             for t in self.tiles.values():
                 t.setParent(None)
@@ -423,8 +433,11 @@ class PrematchTab(QWidget):
             self.tiles = {k: Tile() for k in keys}
             for i, k in enumerate(keys):
                 self.tile_grid.addWidget(self.tiles[k], i // TILE_COLS, i % TILE_COLS)
+            for r in range(self.tile_grid.rowCount()):  # the tiles fill the left half's height
+                self.tile_grid.setRowStretch(r, 1 if r < (len(keys) + TILE_COLS - 1) // TILE_COLS else 0)
         for it in self.items:
-            self.tiles[it.key].show_item(it)
+            if it.key in self.tiles:
+                self.tiles[it.key].show_item(it)
             if it.key.startswith("cam:") and it.key[4:] in self.cams:
                 self.cams[it.key[4:]].show_status(it)
 

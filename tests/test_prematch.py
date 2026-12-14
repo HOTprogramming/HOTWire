@@ -294,3 +294,8 @@ def test_prematch_streams_without_robot_code(tmp_path, monkeypatch):
         if ctx is not None:
             ctx.stop_nt()
         p.kill()
+
+
+def test_can_tile_shows_every_bus():
+    it = pm.can(good_inputs(robot={"/HOT/CAN/DT/UtilizationPct": 31.0, "/HOT/CAN/DT/State": "ErrorActive"}))
+    assert it.value == "peak 40 %" and it.detail.splitlines() == ["DT: 31 % · RF: 40 %"]
