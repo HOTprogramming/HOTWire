@@ -365,6 +365,7 @@ class PrematchTab(QWidget):
             hotvision_up=hv_up,
             want_joysticks=s.prematch_joysticks,
             min_battery_v=s.prematch_battery_v,
+            want_teleop=s.prematch_teleop,
         )
         self.items = prematch.grade(inp)
         self._show_tiles()

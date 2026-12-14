@@ -9,7 +9,8 @@ Tiles (status: pass / warn / fail / waiting / info; READY = no fail and no waiti
     Robot code     robot code's NT server connected and the SystemCore says user code is running
     Driver Station DS attached
     Field          FMS, match, alliance and station (info only)
-    Auto           the opmode robot code reports (/DriverStation/OpMode) while the DS is in Auto
+    OpMode         the opmode robot code reports (/DriverStation/OpMode): teleop must be
+                   settings.prematch_teleop (fail otherwise, or in Test); an auto only warns
     Battery        /sys/battery (or the robot's battery topic) >= settings.prematch_battery_v
     Motors         CTRE alerts on the SystemCore server: an active fault or a missing device fails
                    (CANcoder Fault_BadMagnet too); sticky faults and resets only warn
@@ -82,6 +83,7 @@ class Inputs:
     hotvision_up: bool = True  # HOTVision answers (NT topics, heartbeat or its camera list)
     want_joysticks: int = 2
     min_battery_v: float = 12.5
+    want_teleop: str = "Teleop"  # the teleop opmode's name
 
 
 def _num(v) -> float | None:
@@ -135,7 +137,7 @@ def grade(inp: Inputs) -> list[Item]:
         robot_code(inp),
         driver_station(inp),
         field_info(inp),
-        auto(inp),
+        opmode(inp),
         battery(inp),
         motors(inp),
         can(inp),
@@ -181,22 +183,30 @@ def field_info(inp: Inputs) -> Item:
     return Item("field", "Field", "info", where or "FMS attached", match)
 
 
-def auto(inp: Inputs) -> Item:
+def opmode(inp: Inputs) -> Item:
+    """The opmode selected on the DS, as robot code reports it (/DriverStation/OpMode: the selected
+    opmode of the DS's current mode). Teleop must be settings.prematch_teleop (at practice the robot
+    code plays the startup song only in that one); an auto opmode only warns (the FMS puts the DS in
+    Auto before a match, and then only the auto is visible)."""
     st = inp.state
     name = inp.robot_get("/DriverStation/OpMode")
     name = name.strip() if isinstance(name, str) else ""
+    want = inp.want_teleop.strip()
     if not st.known or not st.nt_connected:
-        return Item("auto", "Auto", "waiting", "-", "Robot code not connected")
-    if st.mode != "autonomous":
-        # On the field the FMS puts the DS in Auto by itself before the match; in the pits it's
-        # whatever mode is picked on the DS, and the opmode then is that mode's (e.g. Teleop).
-        mode = {"teleoperated": "Teleop", "utility": "Utility"}.get(st.mode, st.mode or "?")
-        return Item("auto", "Auto", "warn", f"DS in {mode}",
-                    "On the field the FMS switches the Driver Station to Auto by itself. "
-                    "In the pits, switch it to Auto to see the selected auto.")
-    if not name:
-        return Item("auto", "Auto", "fail", "none selected", "Pick the auto on the dashboard")
-    return Item("auto", "Auto", "pass", name, "Check this is the auto the drive team wants")
+        return Item("opmode", "OpMode", "waiting", "-", "Robot code not connected")
+    if st.mode == "autonomous":
+        return Item("opmode", "OpMode", "warn", f"Auto: {name or 'none'}",
+                    "An auto opmode is selected (on the field the FMS switches to Auto by itself). "
+                    f"Select {want or 'the teleop opmode'} on the Driver Station to check teleop.")
+    if st.mode == "teleoperated":
+        if not want or name == want:
+            return Item("opmode", "OpMode", "pass" if name else "fail", name or "none selected",
+                        "Teleop opmode selected" if name else "Select the teleop opmode on the Driver Station")
+        return Item("opmode", "OpMode", "fail", name or "none selected",
+                    f"Select {want} on the Driver Station (teleop opmode)")
+    mode = {"utility": "Test / Utility", "unknown": "no mode"}.get(st.mode, st.mode or "no mode")
+    return Item("opmode", "OpMode", "fail", f"{mode}: {name or 'none'}",
+                f"Select {want or 'the teleop opmode'} on the Driver Station, not a test opmode")
 
 
 def battery(inp: Inputs) -> Item:

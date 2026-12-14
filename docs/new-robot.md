@@ -26,7 +26,7 @@ something else, copy these pieces.
 | Battery voltage: `/HOT/Robot/BatteryVolts` | `Robot.java` (`Robot/BatteryVolts`) | Header and Pre-match, only when the SystemCore's own reading (`/sys/battery`) is missing |
 | Energy meters: `Energy/<part>` | `first.lib.EnergyMeter` | Energy tab |
 | Hold-to-run pit test: `/HOT/Pit/Step`, `Steps`, `State`, `Held`, ... and the `HOT/Pit/...` readings | `PitTestOpMode` (see `hotwire/pitcheck/steps.py`) | Pit Test |
-| Autos as `@Autonomous` opmodes | `first.robot.opmodes` | Pre-match Auto tile (`/DriverStation/OpMode`) |
+| Opmodes (`@Teleop`, `@Autonomous`) | `first.robot.opmodes` | Pre-match OpMode tile (`/DriverStation/OpMode`) |
 
 Things to update in robot code for a new robot:
 
@@ -76,9 +76,11 @@ Pick the file in **Settings → Pit checks file**. Commit it next to the example
 
 Nothing else to configure beyond section 2. Check on the robot:
 
-- Every tile is green with the robot healthy and the Driver Station in **Auto** (in the pits you
-  switch it yourself; on the field the FMS does).
-- **Auto** shows the auto opmode's name.
+- Set **Settings → Pre-match teleop opmode** to the teleop opmode's name in robot code
+  (`@Teleop(name = "Teleop")`).
+- Every tile is green with the robot healthy and that teleop opmode selected on the Driver Station.
+- **OpMode** is red with another teleop opmode or a test opmode (e.g. the pit test) selected, and
+  yellow with an auto selected (on the field the FMS switches to Auto before the match).
 - **Motors / encoders** shows the right device count. Clear old sticky faults in Tuner X so the
   tile goes green and a new problem stands out.
 - **CAN bus** lists every bus.

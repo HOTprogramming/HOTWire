@@ -242,6 +242,13 @@ class SettingsTab(QWidget):
             "Each gets a fixed spot that shows 'missing' until the camera shows up."
         )
         pair(9, 0, "Pre-match cameras:", self.pm_cams)
+        self.pm_teleop = QLineEdit(s.prematch_teleop)
+        self.pm_teleop.setPlaceholderText("(empty = any teleop opmode)")
+        self.pm_teleop.setToolTip(
+            "Pre-match: the teleop opmode that must be selected on the Driver Station, as robot code names it\n"
+            "(@Teleop(name = \"Teleop\")). Another one, or a test opmode, makes the OpMode tile red; an auto only yellow."
+        )
+        pair(10, 0, "Pre-match teleop opmode:", self.pm_teleop)
         self.code_folders = QLineEdit(s.code_folders)
         self.code_folders.setPlaceholderText("the folder that holds the team's repos, e.g. C:\\HOT67")
         self.code_folders.setToolTip(
@@ -416,6 +423,7 @@ class SettingsTab(QWidget):
         self.pm_joy.setValue(s.prematch_joysticks)
         self.pm_batt.setValue(s.prematch_battery_v)
         self.pm_cams.setText(s.prematch_cameras)
+        self.pm_teleop.setText(s.prematch_teleop)
         self.code_folders.setText(s.code_folders)
         self.devices = [Device.from_dict(_asdict(x)) for x in s.devices]
         self.nt_dev.setCurrentText(s.nt_device)
@@ -559,6 +567,7 @@ class SettingsTab(QWidget):
         s.prematch_joysticks = self.pm_joy.value()
         s.prematch_battery_v = round(self.pm_batt.value(), 1)
         s.prematch_cameras = self.pm_cams.text().strip()
+        s.prematch_teleop = self.pm_teleop.text().strip()
         s.code_folders = self.code_folders.text().strip()
         s.stream_sharpness_min = self.sharp.value()
         s.nt_device = self.nt_dev.currentText()

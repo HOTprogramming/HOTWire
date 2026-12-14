@@ -122,6 +122,7 @@ class Settings:
     # comma-separated HOTVision cameras, one fixed spot each (up to 4, in this order); empty = whatever HOTVision has
     prematch_cameras: str = "FRONT, LEFT, BACK_LEFT, BACK_RIGHT"
     prematch_battery_v: float = 12.5  # resting battery voltage at least this
+    prematch_teleop: str = "Teleop"  # the teleop opmode that must be selected ("" = any)
     # Read the SystemCore's own NT server (state, battery, disk, health without robot code).
     system_server: bool = True
     system_port: int = 6810

@@ -66,7 +66,7 @@ def test_everything_good_is_ready():
     assert pm.ready(items), [(i.key, i.status, i.value) for i in items if i.status != "pass"]
     k = by_key(items)
     assert k["field"].value == "Blue 3" and k["field"].detail == "MIGA Q12" and k["field"].status == "info"
-    assert k["auto"].value == "Drive and Intake"
+    assert k["opmode"].value == "Auto: Drive and Intake" and k["opmode"].status == "warn"
     assert k["jetson"].status == "pass" and "Jetson up 2:05" in k["jetson"].detail
     assert k["cam:FRONT"].value == "60 fps"
 
@@ -78,7 +78,7 @@ def test_each_problem_blocks_ready():
         "motors": dict(system={CTRE + "IsConnected/active": 1.0}),
         "code": dict(system={"/Netcomm/Status/HasUserCode": False}),
         "ds": dict(state={"ds_attached": False}),
-        "auto": dict(robot={"/DriverStation/OpMode": ""}),
+        "opmode": dict(state={"mode": "teleoperated"}, robot={"/DriverStation/OpMode": "Pit Test"}),
         "can": dict(robot={"/HOT/CAN/RF/State": "BusOff"}),
         "sys": dict(system={"/sys/brownout": 1.0}),
         "jetson": dict(heartbeat_age=8.0),
@@ -101,9 +101,19 @@ def test_warnings_dont_block():
     assert pm.ready(items)
 
 
-def test_auto_needs_the_ds_in_auto():
-    k = by_key(pm.grade(good_inputs(state={"mode": "teleoperated"})))
-    assert k["auto"].status == "warn" and "Auto" in k["auto"].detail
+def test_opmode_tile():
+    def tile(mode, name, **kw):
+        return by_key(pm.grade(good_inputs(state={"mode": mode}, robot={"/DriverStation/OpMode": name}, **kw)))["opmode"]
+
+    t = tile("teleoperated", "Teleop")
+    assert (t.status, t.value) == ("pass", "Teleop")
+    t = tile("teleoperated", "Teleop Practice")  # another teleop opmode: no startup song
+    assert t.status == "fail" and "Select Teleop" in t.detail
+    assert tile("teleoperated", "").status == "fail"
+    assert tile("utility", "Pit Test").status == "fail"  # a test opmode
+    t = tile("autonomous", "Drive and Intake")  # an auto: only yellow, doesn't block READY
+    assert (t.status, t.value) == ("warn", "Auto: Drive and Intake")
+    assert tile("teleoperated", "Anything", want_teleop="").status == "pass"  # setting empty: any
 
 
 def test_camera_stream_states():
@@ -220,7 +230,7 @@ def test_prematch_tab_on_the_field(tmp_path, monkeypatch):
         # on the field everything else drops its subscriptions; this tab keeps reading and streaming
         assert spin_until(lambda: tab.is_ready(), 25.0), [(i.key, i.status, i.value, i.detail) for i in tab.items]
         k = by_key(tab.items)
-        assert k["auto"].value == "Drive and Intake"
+        assert k["opmode"].value == "Auto: Drive and Intake"
         assert k["field"].value == "Red 2"
         assert set(tab.cams) == {"LEFT", "FRONT", "BACK_LEFT", "BACK_RIGHT"}
         assert all(v.reader is not None and v.reader.st.frames > 0 for v in tab.cams.values())
