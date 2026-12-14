@@ -90,13 +90,15 @@ for b in FAKE_BUSES:
 # Topic properties, like a WPILib unit topic publishes ("unit" = the unit's name)
 PROPERTIES = {"/HOT/Robot/BatteryVolts": {"unit": "volt"}}
 TYPE_IDS = {"boolean": 0, "double": 1, "int": 2, "float": 3, "string": 4, "string[]": 20, "struct:ControlWord": 5,
-            "struct:Pose2d": 5, "proto:mrc.proto.ProtobufControlData": 5}  # fmt: skip
+            "struct:Pose2d": 5, "proto:mrc.proto.ProtobufControlData": 5,
+            "proto:mrc.proto.ProtobufAvailableOpModes": 5}  # fmt: skip
 FAKE_POSE = (4.2, 2.6, math.radians(30))  # where the fake robot stands (x m, y m, heading)
 
 # --system: the SystemCore OS's own server (port 6810), which runs without robot code
 SYSTEM_TOPICS = {
     "/Netcomm/Control/ControlData": "proto:mrc.proto.ProtobufControlData",
     "/Netcomm/Status/HasUserCode": "boolean",
+    "/Netcomm/OpModeOptions": "proto:mrc.proto.ProtobufAvailableOpModes",
     "/sys/battery": "double",
     "/sys/storageavail": "int",
     "/sys/storagetotal": "int",
@@ -108,6 +110,25 @@ SYSTEM_TOPICS = {
     "/sys/emmc/status": "string",
     "/sys/osver": "string",
 }
+
+
+# robot code's opmodes as the SystemCore lists them (hashes from a real robot; top byte = mode)
+OPMODES = {
+    216172780320258859: "Teleop",
+    72057594596563499: "Drive and Intake",
+    144115188891373968: "Practice Teleop",
+    288230375894361143: "Pit Test",
+}
+
+
+def opmode_options() -> bytes:
+    """ProtobufAvailableOpModes: repeated field 1 {1: fixed64 hash, 2: name}."""
+    out = bytearray()
+    for h, name in OPMODES.items():
+        n = name.encode()
+        msg = bytes([0x09]) + h.to_bytes(8, "little") + bytes([0x12, len(n)]) + n
+        out += bytes([0x0A, len(msg)]) + msg
+    return bytes(out)
 
 
 def control_data(enabled: bool, fms: bool, mode: int = 3, ds: bool = True) -> bytes:
@@ -705,6 +726,7 @@ def system_main(args):
     vals = {
         "/Netcomm/Control/ControlData": control_data(args.enabled, args.fms, mode=1 if args.auto else 2 if args.fms else 3),
         "/Netcomm/Status/HasUserCode": not args.no_code,
+        "/Netcomm/OpModeOptions": opmode_options(),
         "/sys/battery": 11.55,
         "/sys/storageavail": 4_649_603_072,
         "/sys/storagetotal": 7_326_429_184,

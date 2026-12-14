@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -52,6 +53,7 @@ def good_inputs(**over) -> pm.Inputs:
         joysticks=[Joystick(0, "Xbox"), Joystick(1, "Xbox")],
         heartbeat_age=0.3,
         cameras={"FRONT": cam},
+        ds_teleop="Teleop",  # the DS's saved teleop choice
     )
     args.update(over)
     return pm.Inputs(**args)
@@ -66,7 +68,7 @@ def test_everything_good_is_ready():
     assert pm.ready(items), [(i.key, i.status, i.value) for i in items if i.status != "pass"]
     k = by_key(items)
     assert k["field"].value == "Blue 3" and k["field"].detail == "MIGA Q12" and k["field"].status == "info"
-    assert k["opmode"].value == "Auto: Drive and Intake" and k["opmode"].status == "warn"
+    assert k["opmode"].value == "Teleop · Auto: Drive and Intake" and k["opmode"].status == "warn"
     assert k["jetson"].status == "pass" and "Jetson up 2:05" in k["jetson"].detail
     assert k["cam:FRONT"].value == "60 fps"
 
@@ -111,9 +113,35 @@ def test_opmode_tile():
     assert t.status == "fail" and "Select Teleop" in t.detail
     assert tile("teleoperated", "").status == "fail"
     assert tile("utility", "Pit Test").status == "fail"  # a test opmode
-    t = tile("autonomous", "Drive and Intake")  # an auto: only yellow, doesn't block READY
-    assert (t.status, t.value) == ("warn", "Auto: Drive and Intake")
     assert tile("teleoperated", "Anything", want_teleop="").status == "pass"  # setting empty: any
+
+    # DS in Auto (on the field): the teleop choice from the DS's saved settings
+    t = tile("autonomous", "Drive and Intake")  # good teleop + an auto: only yellow, doesn't block READY
+    assert (t.status, t.value) == ("warn", "Teleop · Auto: Drive and Intake")
+    t = tile("autonomous", "Drive and Intake", ds_teleop="Practice Teleop")
+    assert (t.status, t.value) == ("fail", "Teleop: Practice Teleop") and "saved settings" in t.detail
+    assert tile("autonomous", "Drive and Intake", ds_teleop="").status == "fail"  # none / not robot code's
+    # no DS settings: the teleop seen while the DS was in Teleop, else red until it's been checked
+    t = tile("autonomous", "Drive and Intake", ds_teleop=None, seen_teleop="Teleop")
+    assert t.status == "warn" and "was in Teleop" in t.detail
+    assert tile("autonomous", "Drive and Intake", ds_teleop=None, seen_teleop="Practice Teleop").status == "fail"
+    t = tile("autonomous", "Drive and Intake", ds_teleop=None)
+    assert (t.status, t.value) == ("fail", "Teleop not checked") and "then switch back to Auto" in t.detail
+
+
+def test_opmode_names_and_ds_settings():
+    raw = bytes.fromhex(
+        "0a2b092bfb1895ffffff02120654656c656f701a00220028ffffffffffffffffff0130ffffffffffffffffff01"
+        "0a340990d19b3000000002120f50726163746963652054656c656f701a00220028ffffffffffffffffff01"
+        "30ffffffffffffffffff01"
+    )  # captured from a SystemCore
+    names = pm.opmode_names(raw)
+    assert names == {216172780320258859: "Teleop", 144115188891373968: "Practice Teleop"}
+    assert pm.opmode_names(None) == {} and pm.opmode_names(b"\xff") == {}
+    h = 144115188891373968
+    assert pm.ds_teleop_name({"TeleOpModeHash": h}, names) == "Practice Teleop"
+    assert pm.ds_teleop_name({"TeleOpModeHash": 0}, names) == ""
+    assert pm.ds_teleop_name({}, names) is None and pm.ds_teleop_name({"TeleOpModeHash": h}, {}) is None
 
 
 def test_camera_stream_states():
@@ -212,6 +240,11 @@ def test_prematch_tab_on_the_field(tmp_path, monkeypatch):
         jet.hosts = [HostEntry("127.0.0.1"), HostEntry("10.0.67.7", via="SystemCore")]  # the via one is skipped
         jet.web_port = 15899
         s.prematch_battery_v = 11.0  # the fake battery is 11.55 V
+        ds_dir = tmp_path / "FIRSTDriverStation"
+        (ds_dir / "Logs").mkdir(parents=True)
+        s.ds_log_dir = str(ds_dir / "Logs")
+        storage = ds_dir / "DriverStationStorage.json"
+        storage.write_text(json.dumps({"TeleOpModeHash": 216172780320258859, "AutoOpModeHash": 72057594596563499}))
         ctx = AppContext(s)
         tab = PrematchTab(ctx)
         closed = []
@@ -230,11 +263,18 @@ def test_prematch_tab_on_the_field(tmp_path, monkeypatch):
         # on the field everything else drops its subscriptions; this tab keeps reading and streaming
         assert spin_until(lambda: tab.is_ready(), 25.0), [(i.key, i.status, i.value, i.detail) for i in tab.items]
         k = by_key(tab.items)
-        assert k["opmode"].value == "Auto: Drive and Intake"
+        assert k["opmode"].value == "Teleop · Auto: Drive and Intake" and k["opmode"].status == "warn"
         assert k["field"].value == "Red 2"
         assert set(tab.cams) == {"LEFT", "FRONT", "BACK_LEFT", "BACK_RIGHT"}
         assert all(v.reader is not None and v.reader.st.frames > 0 for v in tab.cams.values())
         assert tab.ready.text().startswith("READY")
+
+        # the DS's teleop choice changes while it's in Auto: seen through its saved settings
+        storage.write_text(json.dumps({"TeleOpModeHash": 144115188891373968}))
+        assert spin_until(lambda: by_key(tab.items)["opmode"].status == "fail" and not tab.is_ready())
+        assert by_key(tab.items)["opmode"].value == "Teleop: Practice Teleop"
+        storage.write_text(json.dumps({"TeleOpModeHash": 216172780320258859}))
+        assert spin_until(lambda: tab.is_ready())
         tab.ready.click()
         assert closed == [1]
 

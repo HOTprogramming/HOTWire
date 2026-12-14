@@ -79,8 +79,10 @@ Nothing else to configure beyond section 2. Check on the robot:
 - Set **Settings → Pre-match teleop opmode** to the teleop opmode's name in robot code
   (`@Teleop(name = "Teleop")`).
 - Every tile is green with the robot healthy and that teleop opmode selected on the Driver Station.
-- **OpMode** is red with another teleop opmode or a test opmode (e.g. the pit test) selected, and
-  yellow with an auto selected (on the field the FMS switches to Auto before the match).
+- **OpMode** is red with another teleop opmode or a test opmode (e.g. the pit test) selected, also
+  while the Driver Station is in Auto (HOTWire reads the DS's saved choice,
+  `FIRSTDriverStation\DriverStationStorage.json`, next to its Logs folder). With the right teleop
+  and an auto selected it's yellow (on the field the FMS switches to Auto before the match).
 - **Motors / encoders** shows the right device count. Clear old sticky faults in Tuner X so the
   tile goes green and a new problem stands out.
 - **CAN bus** lists every bus.

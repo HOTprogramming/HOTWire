@@ -13,7 +13,9 @@ Hiding the tab, minimizing the window and quitting also stop it. Grading: hotwir
 from __future__ import annotations
 
 import dataclasses
+import json
 import time
+from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
@@ -190,6 +192,8 @@ class PrematchTab(QWidget):
         self._sys_uid = None
         self._hb_seq = None
         self._hb_changed: float | None = None
+        self._ds_store: tuple[float, dict] = (0.0, {})  # (mtime, DriverStationStorage.json)
+        self._seen_teleop: str | None = None  # teleop opmode seen while the DS was in Teleop
         self.tiles: dict[str, Tile] = {}
         self.cams: dict[str, CamView] = {}
         self._cam_order: list[str] | None = None  # cameras in spot order, as placed in the grid
@@ -304,6 +308,18 @@ class PrematchTab(QWidget):
         else:
             self._show_ready()
 
+    def _ds_storage(self) -> dict:
+        """The Driver Station's saved settings on this laptop (its choice of opmode per mode),
+        re-read when the file changes. {} if it isn't there."""
+        p = Path(self.ctx.settings.ds_log_dir).parent / prematch.DS_STORAGE
+        try:
+            mtime = p.stat().st_mtime
+            if mtime != self._ds_store[0]:
+                self._ds_store = (mtime, json.loads(p.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            self._ds_store = (0.0, {})
+        return self._ds_store[1]
+
     def _jetson(self):
         """The Jetson, direct addresses only (no SSH from this tab)."""
         devs = self.ctx.settings.devices_of("jetson")
@@ -325,6 +341,11 @@ class PrematchTab(QWidget):
         if seq is not None and seq != self._hb_seq:
             self._hb_seq, self._hb_changed = seq, now
         hb_age = now - self._hb_changed if self._hb_changed is not None else None
+
+        if ctx.state.mode == "teleoperated" and nt.connected:
+            op = nt.get("/DriverStation/OpMode")
+            if isinstance(op, str):
+                self._seen_teleop = op.strip()
 
         batt = sysr.nt.get("/sys/battery") if sys_ok else None
         if not isinstance(batt, (int, float)) or isinstance(batt, bool):
@@ -366,6 +387,9 @@ class PrematchTab(QWidget):
             want_joysticks=s.prematch_joysticks,
             min_battery_v=s.prematch_battery_v,
             want_teleop=s.prematch_teleop,
+            ds_teleop=prematch.ds_teleop_name(self._ds_storage(), prematch.opmode_names(
+                sysr.nt.get(prematch.OPMODE_OPTIONS) if sys_ok else None)),
+            seen_teleop=self._seen_teleop,
         )
         self.items = prematch.grade(inp)
         self._show_tiles()

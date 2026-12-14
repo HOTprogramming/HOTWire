@@ -9,8 +9,10 @@ Tiles (status: pass / warn / fail / waiting / info; READY = no fail and no waiti
     Robot code     robot code's NT server connected and the SystemCore says user code is running
     Driver Station DS attached
     Field          FMS, match, alliance and station (info only)
-    OpMode         the opmode robot code reports (/DriverStation/OpMode): teleop must be
-                   settings.prematch_teleop (fail otherwise, or in Test); an auto only warns
+    OpMode         teleop must be settings.prematch_teleop, else fail (in Test too). In Teleop: what
+                   robot code reports (/DriverStation/OpMode). In Auto (on the field): the DS's saved
+                   choice (DriverStationStorage.json TeleOpModeHash, named by /Netcomm/OpModeOptions),
+                   else the one seen while the DS was in Teleop, else fail. Teleop OK in Auto warns
     Battery        /sys/battery (or the robot's battery topic) >= settings.prematch_battery_v
     Motors         CTRE alerts on the SystemCore server: an active fault or a missing device fails
                    (CANcoder Fault_BadMagnet too); sticky faults and resets only warn
@@ -41,7 +43,67 @@ CAN_WARN_PCT, CAN_FAIL_PCT = 70.0, 90.0
 DISK_WARN_BYTES = 1e9
 # subscriptions the tab keeps (read-only), also on the field
 ROBOT_TOPICS = [HV, canbus.ROOT + "/", "/FMSInfo/", "/DriverStation/OpMode"]
-SYSTEM_TOPICS = [ctre_alerts.ROOT + "/", "/sys/", "/Netcomm/Status/HasUserCode"]
+OPMODE_OPTIONS = "/Netcomm/OpModeOptions"  # robot code's opmodes (hash + name), SystemCore server
+SYSTEM_TOPICS = [ctre_alerts.ROOT + "/", "/sys/", "/Netcomm/Status/HasUserCode", OPMODE_OPTIONS]
+DS_STORAGE = "DriverStationStorage.json"  # next to the DS's Logs folder; the DS saves its choices there
+
+
+def opmode_names(raw) -> dict[int, str]:
+    """/Netcomm/OpModeOptions (ProtobufAvailableOpModes): repeated field 1 {1: fixed64 hash, 2: name}
+    -> {hash: name}. Empty if missing or unreadable."""
+    from hotwire.systemserver import _varint
+
+    out: dict[int, str] = {}
+    if not isinstance(raw, (bytes, bytearray)):
+        return out
+
+    def fields(b: bytes):
+        i = 0
+        while i < len(b):
+            key, i = _varint(b, i)
+            f, wt = key >> 3, key & 7
+            if wt == 0:
+                v, i = _varint(b, i)
+            elif wt == 1:
+                v, i = int.from_bytes(b[i:i + 8], "little"), i + 8
+            elif wt == 2:
+                ln, i = _varint(b, i)
+                v, i = b[i:i + ln], i + ln
+            elif wt == 5:
+                v, i = b[i:i + 4], i + 4
+            else:
+                raise ValueError("bad wire type")
+            yield f, v
+
+    try:
+        for f, msg in fields(bytes(raw)):
+            if f != 1 or not isinstance(msg, bytes):
+                continue
+            h, name = None, ""
+            for f2, v in fields(msg):
+                if f2 == 1 and isinstance(v, int):
+                    h = v
+                elif f2 == 2 and isinstance(v, bytes):
+                    name = v.decode("utf-8", "replace")
+            if h is not None:
+                out[h] = name
+    except (IndexError, ValueError):
+        return {}
+    return out
+
+
+def ds_teleop_hash(storage: dict) -> int | None:
+    """The DS's saved teleop choice (DriverStationStorage.json "TeleOpModeHash")."""
+    h = storage.get("TeleOpModeHash") if isinstance(storage, dict) else None
+    return h if isinstance(h, int) and not isinstance(h, bool) else None
+
+
+def ds_teleop_name(storage: dict, names: dict[int, str]) -> str | None:
+    """Its name from robot code's opmodes; "" = none selected / not one of robot code's; None = can't tell."""
+    h = ds_teleop_hash(storage)
+    if h is None or not names:
+        return None
+    return names.get(h, "")
 
 BLOCKING = {"fail", "waiting"}
 
@@ -84,6 +146,8 @@ class Inputs:
     want_joysticks: int = 2
     min_battery_v: float = 12.5
     want_teleop: str = "Teleop"  # the teleop opmode's name
+    ds_teleop: str | None = None  # teleop opmode in the DS's saved settings ("" = none / not robot code's); None = unknown
+    seen_teleop: str | None = None  # /DriverStation/OpMode last seen while the DS was in Teleop
 
 
 def _num(v) -> float | None:
@@ -195,9 +259,24 @@ def opmode(inp: Inputs) -> Item:
     if not st.known or not st.nt_connected:
         return Item("opmode", "OpMode", "waiting", "-", "Robot code not connected")
     if st.mode == "autonomous":
-        return Item("opmode", "OpMode", "warn", f"Auto: {name or 'none'}",
-                    "An auto opmode is selected (on the field the FMS switches to Auto by itself). "
-                    f"Select {want or 'the teleop opmode'} on the Driver Station to check teleop.")
+        # Robot code only sees the auto now. The teleop choice: the DS's saved settings on this
+        # laptop, else the one seen while the DS was last in Teleop, else not checked (red).
+        if inp.ds_teleop is not None:
+            teleop, where = inp.ds_teleop, "the Driver Station's saved settings"
+        else:
+            teleop, where = inp.seen_teleop, "seen while the Driver Station was in Teleop"
+        auto_txt = f"Auto: {name or 'none'}"
+        if teleop is None:
+            return Item("opmode", "OpMode", "fail", "Teleop not checked",
+                        f"Select TeleOperated on the Driver Station, pick {want or 'the teleop opmode'}, "
+                        f"then switch back to Auto. ({auto_txt})")
+        if not teleop or (want and teleop != want):
+            return Item("opmode", "OpMode", "fail", f"Teleop: {teleop or 'none'}",
+                        f"Select {want or 'a teleop opmode'} under TeleOperated on the Driver Station "
+                        f"(from {where}). {auto_txt}")
+        return Item("opmode", "OpMode", "warn", f"{teleop} · {auto_txt}",
+                    f"Teleop OK (from {where}). An auto is selected: check it's the one the drive team "
+                    "wants (on the field the FMS switches to Auto by itself).")
     if st.mode == "teleoperated":
         if not want or name == want:
             return Item("opmode", "OpMode", "pass" if name else "fail", name or "none selected",
