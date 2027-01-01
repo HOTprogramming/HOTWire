@@ -100,7 +100,7 @@ class EnergyTab(QWidget):
         self.range.setToolTip("Which robot logs to list. Days are calendar days on this laptop.")
         self.range.currentIndexChanged.connect(self.scan)
         top.addWidget(self.range)
-        b_refresh = QPushButton("Refresh")
+        b_refresh = QPushButton("Look for new logs")
         b_refresh.setToolTip("Look for new robot logs in the save folder")
         b_refresh.clicked.connect(self.scan)
         b_open = QPushButton("Open log…")
@@ -329,6 +329,15 @@ class EnergyTab(QWidget):
             r = min(rows)
             if 0 <= r < len(self.logs) and self.logs[r] != self.current:
                 self.load(self.logs[r])
+
+    def select_log(self, p: Path):
+        """Show this log (the Problems sub-tab had it selected)."""
+        if p == self.current:
+            return
+        if p in self.logs:
+            self.log_table.selectRow(self.logs.index(p))
+        else:
+            self.load(p)
 
     def open_log(self):
         start = str(self.current.parent if self.current else self.ctx.settings.save_folder)

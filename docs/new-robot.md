@@ -24,7 +24,7 @@ something else, copy these pieces.
 | CTRE alerts on the SystemCore: `AlertableCollection("CTRE")` holding every Talon, CANcoder and Pigeon | `first.lib.subsystems.Kraken.ALERTS` | Pre-match Motors tile, Pit Test motor faults, header badge, Analysis |
 | CAN bus health: `/HOT/CAN/<bus>/...` | `first.lib.CanBusStatus`, created in `Robot.java` with **every bus name** | Pre-match CAN tile, Pit Test CAN row |
 | Battery voltage: `/HOT/Robot/BatteryVolts` | `Robot.java` (`Robot/BatteryVolts`) | Header and Pre-match, only when the SystemCore's own reading (`/sys/battery`) is missing |
-| Energy meters: `Energy/<part>` | `first.lib.EnergyMeter` | Energy tab |
+| Energy meters: `Energy/<part>` | `first.lib.EnergyMeter` | Analysis → Energy |
 | Hold-to-run pit test: `/HOT/Pit/Step`, `Steps`, `State`, `Held`, ... and the `HOT/Pit/...` readings | `PitTestOpMode` (see `hotwire/pitcheck/steps.py`) | Pit Test |
 | Opmodes (`@Teleop`, `@Autonomous`) | `first.robot.opmodes` | Pre-match OpMode tile (`/DriverStation/OpMode`) |
 
@@ -35,7 +35,7 @@ Things to update in robot code for a new robot:
   `can_s0` isn't covered yet (see TODO.md).
 - **CTRE devices**: every new Talon, CANcoder and Pigeon goes into the `CTRE` alert collection,
   or its faults never reach HOTWire.
-- **Energy meters**: one `EnergyMeter` per subsystem you want on the Energy tab.
+- **Energy meters**: one `EnergyMeter` per subsystem you want in Analysis → Energy.
 - **Pit test**: write the new robot's `PitTestOpMode` steps (`"1/6 Intake stow"`, ...) and
   publish each mechanism's target, position or velocity, and supply current under `HOT/Pit/...`.
 
@@ -66,17 +66,17 @@ Copy `examples/pit_checks_2027.yaml` to a new file for the robot and change:
 4. **`signals:`**: short names for the new robot's `HOT/Pit/...` topics.
 5. **`checks:`**: one per pit test step, `start_step: "<n>/<count>"` matching the opmode's step
    names, with loose limits to start.
-6. Run the pit test on a **healthy** robot, then **Learn limits from this run…** and keep the
+6. Run the pit test on a **healthy** robot, then **More → Learn limits from this run…** and keep the
    suggested limits. Do it again after big mechanical changes.
 
-Pick the file in **Settings → Pit checks file**. Commit it next to the examples
+Pick the file in **Settings → Pit test → Pit checks file**. Commit it next to the examples
 (`examples/pit_checks_<year>.yaml`) so the release zip and other laptops get it.
 
 ## 4. Pre-match tab
 
 Nothing else to configure beyond section 2. Check on the robot:
 
-- Set **Settings → Pre-match teleop opmode** to the teleop opmode's name in robot code
+- Set **Settings → Pre-match → Teleop opmode** to the teleop opmode's name in robot code
   (`@Teleop(name = "Teleop")`).
 - Every tile is green with the robot healthy and that teleop opmode selected on the Driver Station.
 - **OpMode** is red with another teleop opmode or a test opmode (e.g. the pit test) selected, also

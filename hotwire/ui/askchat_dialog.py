@@ -191,7 +191,7 @@ def show_saved(parent, folder: Path, code_folders: str = ""):
     box.setText(text)
     b_open = box.addButton("Open in VS Code (mentor)", QMessageBox.ButtonRole.ActionRole) if co is not None else None
     b_copy = box.addButton("Copy command", QMessageBox.ButtonRole.ActionRole)
-    b_folder = box.addButton("Open folder", QMessageBox.ButtonRole.ActionRole)
+    b_folder = box.addButton("Open request folder", QMessageBox.ButtonRole.ActionRole)
     box.addButton(QMessageBox.StandardButton.Close)
     if b_open is not None:
         b_open.setToolTip("Opens VS Code with Claude and the command typed in. Press Enter there to start.")

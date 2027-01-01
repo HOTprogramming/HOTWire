@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
     QScrollArea,
     QSplitter,
     QSystemTrayIcon,
@@ -28,8 +29,7 @@ from hotwire.settings import Settings
 from hotwire.ui.cameras_tab import CamerasTab
 from hotwire.ui.common import STATUS_COLORS, badge_style, make_icon
 from hotwire.ui.context import AppContext
-from hotwire.ui.analysis_tab import AnalysisTab
-from hotwire.ui.energy_tab import EnergyTab
+from hotwire.ui.analysis_page import AnalysisPage
 from hotwire.ui.prematch_tab import PrematchTab
 from hotwire.ui.jetson_tab import JetsonTab
 from hotwire.ui.logs_tab import LogsTab
@@ -67,13 +67,17 @@ class MainWindow(QMainWindow):
         self.match = QLabel("")
         head.addWidget(self.match)
         head.addStretch(1)
+        self.b_log = QPushButton("Activity log ▾")
+        self.b_log.setCheckable(True)
+        self.b_log.setChecked(True)
+        self.b_log.setToolTip("Show or hide what HOTWire did (also saved in a file in the HOTWire data folder)")
+        head.addWidget(self.b_log)
 
         self.tabs = QTabWidget()
         self.logs_tab = LogsTab(ctx)
         self.pit_tab = PitTab(ctx)
         self.prematch_tab = PrematchTab(ctx)
-        self.energy_tab = EnergyTab(ctx)
-        self.analysis_tab = AnalysisTab(ctx)
+        self.analysis_tab = AnalysisPage(ctx)  # Problems + Energy
         self.signals_tab = SignalsTab(ctx)
         self.cams_tab = CamerasTab(ctx)
         self.jetson_tab = JetsonTab(ctx)
@@ -81,17 +85,27 @@ class MainWindow(QMainWindow):
         # Each tab sits in a scroll area, so the window can be smaller than a tab
         # (laptop screens): the tab scrolls instead of its bottom being cut off.
         self._tab_pages: dict[QWidget, QScrollArea] = {}
+        # In the order a match day uses them, with a gap between the groups: before the match,
+        # after it, tools (camera tuning is once per event, so it's last), settings.
+        self.tabs.setStyleSheet(
+            "QTabBar::tab:disabled { background: transparent; border: none; min-width: 18px; max-width: 18px; }"
+        )
         for tab, name in (
-            (self.logs_tab, "Logs"),
             (self.pit_tab, "Pit Test"),
             (self.prematch_tab, "Pre-match"),
+            (None, ""),
+            (self.logs_tab, "Logs"),
             (self.analysis_tab, "Analysis"),
-            (self.energy_tab, "Energy"),
+            (None, ""),
             (self.signals_tab, "Signals"),
-            (self.cams_tab, "Cameras"),
             (self.jetson_tab, "Jetson"),
+            (self.cams_tab, "Cameras"),
+            (None, ""),
             (self.settings_tab, "Settings"),
         ):
+            if tab is None:  # a gap between groups
+                self.tabs.setTabEnabled(self.tabs.addTab(QWidget(), ""), False)
+                continue
             page = QScrollArea()
             page.setWidgetResizable(True)
             page.setFrameShape(QFrame.Shape.NoFrame)
@@ -110,6 +124,7 @@ class MainWindow(QMainWindow):
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(self.tabs)
         split.addWidget(self.activity)
+        self.b_log.toggled.connect(self._show_activity)
         split.setSizes([725, 75])  # activity log: a few lines; drag the splitter for more
         split.setStretchFactor(0, 1)  # extra height (maximized window) goes to the tabs
         split.setStretchFactor(1, 0)
@@ -182,8 +197,9 @@ class MainWindow(QMainWindow):
             )
         host = self.ctx.nt.connected_host
         bits = [b for b in (st.event, st.match) if b]
-        nt = f"NT ({self.ctx.nt.backend}): {host}" if host else f"NT ({self.ctx.nt.backend})"
-        self.match.setText(("  ".join(bits) + "   " if bits else "") + nt)
+        self.match.setText("  ".join(bits))
+        nt = f"NetworkTables ({self.ctx.nt.backend}): {host or 'not connected'}"
+        self.badge.setToolTip(f"Robot state from robot code (DriverStation / FMSInfo)\n{nt}")
         self.tray.setToolTip(f"HOTWire: {text}")
 
     def _show_motor_faults(self) -> None:
@@ -207,6 +223,10 @@ class MainWindow(QMainWindow):
                 f"{n} CTRE devices, no active faults (CTRE alerts)"
                 + (f"\n{warn} sticky fault / reset alert(s): see the Pit Test or the driver station" if warn else "")
             )
+
+    def _show_activity(self, on: bool) -> None:
+        self.activity.setVisible(on)
+        self.b_log.setText("Activity log ▾" if on else "Activity log ▸")
 
     def show_tab(self, tab: QWidget) -> None:
         self.tabs.setCurrentWidget(self._tab_pages[tab])
@@ -271,8 +291,7 @@ class MainWindow(QMainWindow):
         self.cams_tab.shutdown()
         self.prematch_tab.shutdown()  # its streams and subscriptions
         self.signals_tab.shutdown()
-        self.energy_tab.shutdown()
-        self.analysis_tab.shutdown()
+        self.analysis_tab.shutdown()  # Problems and Energy
         self.pit_tab.shutdown()  # recording and the pit step subscription
         self.logs_tab.shutdown()  # log sync and the Jetson journal copy
         self.ctx.stop_nt()

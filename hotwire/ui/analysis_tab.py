@@ -1,6 +1,6 @@
 """Analysis tab: what went wrong in a match, from the saved logs (hotwire/loganalysis.py).
 
-Left: the robot logs in the save folder (or a folder picked with "Open folder…"), newest first,
+Left: the robot logs in the save folder (or a folder picked with "List another folder…"), newest first,
 with their saved result (PASS / WARN / FAIL, or "not analyzed"). Right: the selected log (the
 newest by default): the overall result, one row per check (battery, Driver Station link, robot
 code, errors, CAN, alerts, each camera, Jetson / HOTVision) and, under each, what was found with
@@ -81,12 +81,12 @@ class AnalysisTab(QWidget):
         b_latest = QPushButton("Latest log")
         b_latest.setToolTip("Look for new logs and show the newest one")
         b_latest.clicked.connect(self.show_latest)
-        b_folder = QPushButton("Open folder…")
+        b_folder = QPushButton("List another folder…")
         b_folder.setToolTip("List the robot logs in another folder (and the folders inside it)")
         b_folder.clicked.connect(self.open_folder)
         b_log = QPushButton("Open log…")
         b_log.clicked.connect(self.open_log)
-        self.b_save = QPushButton("Save folder")
+        self.b_save = QPushButton("Back to save folder")
         self.b_save.setToolTip("Go back to the logs in the save folder")
         self.b_save.clicked.connect(lambda: self.set_folder(None))
         self.b_all = QPushButton("Analyze all")
@@ -271,7 +271,7 @@ class AnalysisTab(QWidget):
                 self._clear("No robot logs here" if not found else f"No robot logs from {self.range.currentText().lower()}")
                 self.sub.setText(
                     f"There are {found} older ones: pick a longer range next to Show." if found
-                    else f"Folder: {self.root()}. Pull logs on the Logs tab, or use Open folder…"
+                    else f"Folder: {self.root()}. Pull logs on the Logs tab, or use List another folder…"
                 )
             return
         if self.current is None:
@@ -316,6 +316,15 @@ class AnalysisTab(QWidget):
             r = min(rows)
             if 0 <= r < len(self.logs):
                 self.show_log(self.logs[r])
+
+    def select_log(self, p: Path):
+        """Show this log (the Energy sub-tab had it selected)."""
+        if p == self.current:
+            return
+        if p in self.logs:
+            self.log_table.selectRow(self.logs.index(p))
+        else:
+            self.show_log(p)
 
     # ------------------------------------------------------------ analyzing
     def show_log(self, p: Path):

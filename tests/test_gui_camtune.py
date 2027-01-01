@@ -78,8 +78,10 @@ def test_camera_tuning_end_to_end(tmp_path, monkeypatch):
         assert spin(5, lambda: ctx.state.known), ctx.state
         w.show_tab(cams)
         assert spin(5, lambda: len(cams.tiles) == 4), list(cams.tiles)
-        # layout: tiles fill the height, the panel sits on the right
-        assert cams.compare.isVisible()
+        # layout: tiles fill the height; the settings and tuning panel opens on the right
+        assert not cams.compare.isVisible()
+        cams.b_panel.click()
+        assert spin(2, lambda: cams.compare.isVisible())
 
         # ---- tune two cameras at once
         cams.start_tuning(["BACK_RIGHT", "LEFT"])

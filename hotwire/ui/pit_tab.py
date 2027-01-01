@@ -46,7 +46,7 @@ from hotwire.pitcheck import steps as ps
 from hotwire.pitcheck.recorder import Recorder, load_csv, save_csv
 from hotwire.pitcheck.wpilog import read_wpilog
 from hotwire.streams import StreamReader, http_get_json
-from hotwire.ui.common import Job, status_color
+from hotwire.ui.common import Job, more_button, status_color
 
 # In the .exe (PyInstaller) bundled files live under sys._MEIPASS
 _BASE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
@@ -119,16 +119,10 @@ class PitTab(QWidget):
         self.cfg_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.cfg_combo.activated.connect(self._cfg_picked)
         cfg_row.addWidget(self.cfg_combo)
-        b_browse = QPushButton("Browse…")
-        b_browse.clicked.connect(self._browse_config)
-        cfg_row.addWidget(b_browse)
         self.cfg_label = QLabel()
         self.cfg_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.cfg_label.setStyleSheet("color:palette(placeholder-text);")
         cfg_row.addWidget(self.cfg_label, 1)
-        for text, fn in (("Edit checks…", self.edit_config), ("Reload", self.load_config)):
-            b = QPushButton(text)
-            b.clicked.connect(fn)
-            cfg_row.addWidget(b)
         self.errors = QLabel()
         self.errors.setWordWrap(True)
         self.errors.setStyleSheet("color:#c73636;")
@@ -155,12 +149,18 @@ class PitTab(QWidget):
         self.btn_rec = QPushButton(REC_TEXT)
         self.btn_rec.setToolTip("Record by hand: for older robot code, or to record anything you run")
         self.btn_rec.clicked.connect(self.toggle_recording)
-        self.btn_file = QPushButton("Analyze a log file…")
-        self.btn_file.clicked.connect(self.analyze_file)
-        self.btn_learn = QPushButton("Learn limits from this run…")
-        self.btn_learn.clicked.connect(self.learn)
-        for b in (self.btn_rec, self.btn_file, self.btn_learn):
-            act.addWidget(b)
+        more, menu = more_button()
+        self.btn_file = menu.addAction("Analyze a log file…")
+        self.btn_file.setToolTip("Grade a robot .wpilog or a saved recording.csv with the checks")
+        self.btn_file.triggered.connect(self.analyze_file)
+        self.btn_learn = menu.addAction("Learn limits from this run…")
+        self.btn_learn.setToolTip("Suggest limits from a run on a healthy robot (you pick which to keep)")
+        self.btn_learn.triggered.connect(self.learn)
+        menu.addSeparator()
+        menu.addAction("Choose checks file…").triggered.connect(self._browse_config)
+        menu.addAction("Edit checks…").triggered.connect(self.edit_config)
+        menu.addAction("Reload checks file").triggered.connect(self.load_config)
+        act.addWidget(self.btn_rec)
         act.addStretch(1)
         self.summary = QLabel("")
         f = QFont()
@@ -168,6 +168,7 @@ class PitTab(QWidget):
         f.setBold(True)
         self.summary.setFont(f)
         act.addWidget(self.summary)
+        act.addWidget(more)
         self.rec_label = QLabel("")
 
         # --- banner: the robot's pit step and state (HOT/Pit/Step, State, Held, ...; pitcheck/steps.py)
@@ -200,19 +201,24 @@ class PitTab(QWidget):
         self.tree.itemCollapsed.connect(lambda it: self._expand_changed(it, False))
         self.tree.currentItemChanged.connect(lambda *_: self.plot_selected())
         self.chart = QChart()
+        if self.palette().window().color().lightness() < 128:  # dark theme: no white box
+            self.chart.setTheme(QChart.ChartTheme.ChartThemeDark)
+            self.chart.setBackgroundBrush(self.palette().base())
         self.chart.legend().setAlignment(Qt.AlignmentFlag.AlignBottom)
         self.chart_view = QChartView(self.chart)
         self.chart_view.setRenderHint(QPainter.RenderHint.Antialiasing)
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(self.tree)
         split.addWidget(self.chart_view)
-        split.setSizes([300, 260])
+        split.setSizes([400, 260])
+        self.chart_view.setVisible(False)  # until a check is clicked: every check row in view
+        split.setStretchFactor(0, 1)
 
         lay = QVBoxLayout(self)
+        lay.addLayout(act)
         lay.addLayout(cfg_row)
         lay.addWidget(self.errors)
         lay.addWidget(self.hint)
-        lay.addLayout(act)
         lay.addWidget(self.step_label)
         lay.addWidget(self.rec_label)
         lay.addWidget(split, 1)
@@ -935,6 +941,11 @@ class PitTab(QWidget):
         self._filling = False
 
     def plot_selected(self):
+        """Plots the selected check's signals; the chart only takes room while something is picked."""
+        self._plot_selected()
+        self.chart_view.setVisible(self.tree.currentItem() is not None and bool(self.chart.title() or self.chart.series()))
+
+    def _plot_selected(self):
         self.chart.removeAllSeries()
         for ax in self.chart.axes():
             self.chart.removeAxis(ax)

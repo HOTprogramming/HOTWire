@@ -114,7 +114,7 @@ class JetsonTab(QWidget):
         sl.addWidget(b)
         self.snap_label = QLabel(self._last_snap_text())
         sl.addWidget(self.snap_label, 1)
-        b_open = QPushButton("Open folder")
+        b_open = QPushButton("Open snapshots folder")
         b_open.clicked.connect(self._open_last)
         sl.addWidget(b_open)
 
@@ -277,7 +277,8 @@ class JetsonTab(QWidget):
 
         def fail(err):
             self.job = None
-            self.updated.setText(err.splitlines()[0][:160])
+            self.updated.setText(sshconn.plain_error(err.splitlines()[0])[:200])
+            self.updated.setStyleSheet(f"color:{STATUS_COLORS['fail']}; font-weight:600;")
             self.updated.setToolTip(err)
 
         self.job = Job(work).start(done, fail)
@@ -330,6 +331,7 @@ class JetsonTab(QWidget):
         up = h.get("uptime_s")
         self._set("uptime", str(timedelta(seconds=int(up))) if up else "?", "info")
         self.updated.setText(f"Updated {datetime.now():%H:%M:%S}")
+        self.updated.setStyleSheet("")
         self.updated.setToolTip("")
 
     # ------------------------------------------------------------ snapshot

@@ -34,6 +34,10 @@ Smart App Control blocks unsigned DLLs, so pyntcore may not load. Two clients sh
 ```
 hotwire/
   app.py            MainWindow: header badges, tabs, activity log, tray, 1 s tick, _shutdown
+                    Tabs in match-day order with gaps: Pit Test, Pre-match | Logs, Analysis | Signals,
+                    Jetson, Cameras | Settings. ui/analysis_page.py: Analysis = Problems + Energy sub-tabs.
+                    Rare actions go in a tab's More menu (ui/common.more_button). On-screen SSH errors go
+                    through sshconn.plain_error (the log file keeps the raw text).
   settings.py       settings.json in %APPDATA%\HOTWire (HOTWIRE_HOME overrides)
   nt4.py, nt_pyntcore.py   NT clients (above)
   systemserver.py   SystemReader: read-only client on port 6810 (ControlData, /sys/, CTRE alerts)

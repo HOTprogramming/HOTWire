@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from hotwire import dslogs, folders, jetsonjournal, logsync, sshconn
-from hotwire.ui.common import Job, status_color
+from hotwire.ui.common import Job, more_button, status_color
 
 AUTO_RECHECK_S = 60  # while allowed, look for new files this often
 
@@ -79,27 +79,57 @@ class LogsTab(QWidget):
         self._last_journal = 0.0
         self._journal_err = ""  # last auto-mode problem, logged once
 
+        # --- row 1: what you do here (left), how it runs (right)
         top = QHBoxLayout()
-        top.addWidget(QLabel("Device:"))
-        self.dev_combo = QComboBox()
-        top.addWidget(self.dev_combo)
+        self.btn_refresh = QPushButton("Check robot")
+        self.btn_refresh.setToolTip("List the log files on the robot")
+        self.btn_download = QPushButton("Download selected")
+        self.btn_download.setStyleSheet("font-weight:600;")
+        self.btn_download.setToolTip("Copy the ticked files to this laptop (checked against the robot's copy)")
+        self.btn_cancel = QPushButton("Cancel")
+        for b in (self.btn_refresh, self.btn_download, self.btn_cancel):
+            top.addWidget(b)
         top.addSpacing(16)
         self.rb_auto = QRadioButton("Auto")
+        self.rb_auto.setToolTip("New match logs download by themselves while the robot is connected in the pits")
         self.rb_manual = QRadioButton("Manual")
+        self.rb_manual.setToolTip("Only what you tick and download")
         grp = QButtonGroup(self)
         grp.addButton(self.rb_auto)
         grp.addButton(self.rb_manual)
         top.addWidget(QLabel("Mode:"))
         top.addWidget(self.rb_auto)
         top.addWidget(self.rb_manual)
-        top.addSpacing(16)
-        self.disk_label = QLabel("Robot disk: ?")
-        top.addWidget(self.disk_label)
         top.addStretch(1)
+        self.disk_label = QLabel("Robot disk: not checked yet")
+        top.addWidget(self.disk_label)
+        top.addSpacing(12)
+        top.addWidget(QLabel("Device:"))
+        self.dev_combo = QComboBox()
+        top.addWidget(self.dev_combo)
         btn_open = QPushButton("Open save folder")
         btn_open.clicked.connect(self._open_folder)
         top.addWidget(btn_open)
+        more, menu = more_button()
+        self.btn_ds = menu.addAction("Copy Driver Station logs now")
+        self.btn_ds.setToolTip(
+            "Copy this laptop's Driver Station logs (robot console, errors, alerts) into the save folder,\n"
+            "next to the robot log of the same session (a 'ds' folder). Auto mode does this too."
+        )
+        self.btn_ds.triggered.connect(lambda: self.copy_ds_logs(manual=True))
+        self.btn_journal = menu.addAction("Copy Jetson journal now")
+        self.btn_journal.setToolTip(
+            "Copy the Jetson's system journal, one file per finished boot, into <save>\\<Jetson>\\journal\n"
+            "(kernel + HOTVision as text, and the full journal). Auto mode does this too (Settings).\n"
+            "Read-only: nothing is deleted on the Jetson."
+        )
+        self.btn_journal.triggered.connect(lambda: self.pull_journal(manual=True))
+        menu.addSeparator()
+        self.btn_delete = menu.addAction("Delete selected from robot…")
+        menu.setToolTipsVisible(True)
+        top.addWidget(more)
 
+        # --- row 2: where it saves
         ev = QHBoxLayout()
         self.cb_event = QCheckBox("Event folder:")
         self.cb_event.setToolTip(
@@ -115,6 +145,7 @@ class LogsTab(QWidget):
         self.event_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.save_label = QLabel()
         self.save_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.save_label.setStyleSheet("color:palette(placeholder-text);")
         ev.addWidget(self.cb_event)
         ev.addWidget(self.event_combo)
         ev.addSpacing(12)
@@ -133,9 +164,15 @@ class LogsTab(QWidget):
         # download progress per row: {file rel path: (fraction 0..1, color)}
         self.row_state: dict[str, tuple[float, QColor]] = {}
         self.table.setItemDelegate(RowProgressDelegate(self))
+        self.empty_hint = QLabel(
+            "No robot files listed yet. With the robot on and this laptop on the robot network, click "
+            "<b>Check robot</b>. In Auto mode new match logs download by themselves."
+        )
+        self.empty_hint.setWordWrap(True)
+        self.empty_hint.setStyleSheet("color:palette(placeholder-text); padding:8px;")
 
         sel = QHBoxLayout()
-        sel.addWidget(QLabel("Select:"))
+        sel.addWidget(QLabel("Tick:"))
         for text, tip, pick in (
             ("All", "Tick every file (files being written are skipped)", lambda f: True),
             ("None", "Untick every file", lambda f: False),
@@ -145,33 +182,11 @@ class LogsTab(QWidget):
             b.setToolTip(tip)
             b.clicked.connect(lambda _=False, p=pick: self._select(p))
             sel.addWidget(b)
+        sel.addSpacing(16)
+        self.cb_delete = QCheckBox("Delete from robot after verified download")
+        sel.addWidget(self.cb_delete)
         sel.addStretch(1)
 
-        btns = QHBoxLayout()
-        self.btn_refresh = QPushButton("Refresh")
-        self.btn_download = QPushButton("Download selected")
-        self.btn_delete = QPushButton("Delete selected from robot…")
-        self.btn_cancel = QPushButton("Cancel")
-        self.cb_delete = QCheckBox("Delete from robot after verified download")
-        for b in (self.btn_refresh, self.btn_download, self.btn_delete, self.btn_cancel):
-            btns.addWidget(b)
-        btns.addWidget(self.cb_delete)
-        btns.addStretch(1)
-        self.btn_ds = QPushButton("Copy Driver Station logs")
-        self.btn_ds.setToolTip(
-            "Copy this laptop's Driver Station logs (robot console, errors, alerts) into the save folder,\n"
-            "next to the robot log of the same session (a 'ds' folder). Auto mode does this too."
-        )
-        self.btn_ds.clicked.connect(lambda: self.copy_ds_logs(manual=True))
-        btns.addWidget(self.btn_ds)
-        self.btn_journal = QPushButton("Copy Jetson journal")
-        self.btn_journal.setToolTip(
-            "Copy the Jetson's system journal, one file per finished boot, into <save>\\<Jetson>\\journal\n"
-            "(kernel + HOTVision as text, and the full journal). Auto mode does this too (Settings).\n"
-            "Read-only: nothing is deleted on the Jetson."
-        )
-        self.btn_journal.clicked.connect(lambda: self.pull_journal(manual=True))
-        btns.addWidget(self.btn_journal)
         self.progress = QProgressBar()
         self.progress.setVisible(False)
         self.status = QLabel("")
@@ -180,14 +195,14 @@ class LogsTab(QWidget):
         lay.addLayout(top)
         lay.addLayout(ev)
         lay.addLayout(sel)
+        lay.addWidget(self.empty_hint)
         lay.addWidget(self.table, 1)
-        lay.addLayout(btns)
         lay.addWidget(self.progress)
         lay.addWidget(self.status)
 
         self.btn_refresh.clicked.connect(lambda: self.refresh(manual=True))
         self.btn_download.clicked.connect(self.download_selected)
-        self.btn_delete.clicked.connect(self.delete_selected)
+        self.btn_delete.triggered.connect(self.delete_selected)
         self.btn_cancel.clicked.connect(self._cancel)
         self.rb_auto.toggled.connect(self._mode_changed)
         self.cb_delete.toggled.connect(self._delete_toggled)
@@ -667,6 +682,7 @@ class LogsTab(QWidget):
             pct = 100 * used / total if total else 0
             self.disk_label.setText(f"Robot disk: {_size(used)} / {_size(total)} ({pct:.0f}%)")
             self.disk_label.setStyleSheet("color:#c73636; font-weight:600;" if pct > 85 else "")
+        self.empty_hint.setVisible(not files)
         self.table.setRowCount(len(files))
         for row, f in enumerate(files):
             cb = QTableWidgetItem()

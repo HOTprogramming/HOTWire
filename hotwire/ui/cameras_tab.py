@@ -286,6 +286,10 @@ class CamerasTab(QWidget):
         top.addStretch(1)
         self.info = QLabel("Click a camera to select it; double-click to stream only that one.")
         top.addWidget(self.info)
+        self.b_panel = QPushButton("Settings && tuning ▸")
+        self.b_panel.setCheckable(True)
+        self.b_panel.setToolTip("Camera settings and auto-tuning (about once per event)")
+        top.addWidget(self.b_panel)
 
         # --- left: camera tiles
         self.grid_host = QWidget()
@@ -304,6 +308,9 @@ class CamerasTab(QWidget):
         panel_scroll.setWidget(self._build_panel())
         panel_scroll.setFixedWidth(PANEL_W + 18)
         panel_scroll.setMinimumHeight(120)
+        panel_scroll.setVisible(False)  # most days you only look at the cameras
+        self.panel_scroll = panel_scroll
+        self.b_panel.toggled.connect(self.show_panel)
 
         body = QHBoxLayout()
         body.addWidget(self.scroll, 1)
@@ -322,6 +329,14 @@ class CamerasTab(QWidget):
         self._load_devices()
 
     # ------------------------------------------------------------ panel
+    def show_panel(self, on: bool = True):
+        """Shows or hides the settings and tuning panel."""
+        self.panel_scroll.setVisible(on)
+        self.b_panel.blockSignals(True)
+        self.b_panel.setChecked(on)
+        self.b_panel.blockSignals(False)
+        self.b_panel.setText("Settings && tuning ◂" if on else "Settings && tuning ▸")
+
     def _build_panel(self) -> QWidget:
         w = QWidget()
         w.setFixedWidth(PANEL_W)
@@ -889,6 +904,7 @@ class CamerasTab(QWidget):
     def start_tuning(self, cams: list[str], same: bool = False):
         """Tune these cameras (each its own settings), or with same=True one set of settings for all of them."""
         cams = [c for c in cams if c]
+        self.show_panel(True)  # its progress and results are there
         dev = self.device()
         if self.runs or not cams or self.spot_session is not None:
             return

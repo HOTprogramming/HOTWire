@@ -126,65 +126,51 @@ class SettingsTab(QWidget):
         self.ctx = ctx
         s = ctx.settings
 
-        # Two label + field pairs per row (and the checkboxes in a grid), so the
-        # whole tab fits on a laptop screen without scrolling.
-        g = QGroupBox("General")
-        grid = QGridLayout(g)
-        grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(3, 1)
-        grid.setHorizontalSpacing(12)
+        # Sections by what they're for (two columns, so it fits a laptop screen without scrolling).
+        def section(title: str, hint: str = "") -> QFormLayout:
+            box = QGroupBox(title)
+            form = QFormLayout(box)
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            if hint:
+                h = QLabel(hint)
+                h.setWordWrap(True)
+                h.setStyleSheet("color:palette(placeholder-text);")
+                form.addRow(h)
+            self._boxes[title] = box
+            return form
 
-        def pair(row: int, col: int, label: str, field) -> None:
-            grid.addWidget(QLabel(label), row, col * 2)
-            if isinstance(field, QHBoxLayout):
-                grid.addLayout(field, row, col * 2 + 1)
-            else:
-                grid.addWidget(field, row, col * 2 + 1)
+        self._boxes: dict[str, QGroupBox] = {}
 
+        # --- widgets
         self.save_folder = QLineEdit(s.save_folder)
         self.save_folder.setToolTip("Tip: pick a folder inside the team's Google Drive (Drive for Desktop) to share logs.")
-        pair(0, 0, "Save logs to:", _path_row(self.save_folder, self, folder=True))
         self.pit_config = QLineEdit(s.pit_config)
         self.pit_config.setPlaceholderText("(default: <save folder>/pit_checks.yaml)")
-        pair(0, 1, "Pit checks file:", _path_row(self.pit_config, self, folder=False, filt="YAML (*.yaml *.yml)"))
-
         self.poll = QSpinBox()
         self.poll.setRange(1, 600)
         self.poll.setValue(s.poll_seconds)
         self.poll.setSuffix(" s")
-        pair(1, 0, "Check every:", self.poll)
         self.speed = QSpinBox()
         self.speed.setRange(0, 1_000_000)
         self.speed.setValue(s.speed_limit_kbps)
         self.speed.setSuffix(" KB/s  (0 = no limit)")
-        pair(1, 1, "Download speed limit:", self.speed)
-
         self.in_use = QSpinBox()
         self.in_use.setRange(5, 3600)
         self.in_use.setValue(s.in_use_seconds)
         self.in_use.setSuffix(" s")
-        pair(2, 0, "File 'in use' if modified within:", self.in_use)
         self.sharp = QDoubleSpinBox()
         self.sharp.setRange(0, 100000)
         self.sharp.setValue(s.stream_sharpness_min)
         self.sharp.setSuffix("  (0 = don't judge)")
-        pair(2, 1, "Camera sharpness minimum:", self.sharp)
-
         self.nt_dev = QComboBox()
-        pair(3, 0, "NetworkTables server device:", self.nt_dev)
         self.nt_backend = QComboBox()
         self.nt_backend.addItem("Auto (pyntcore if it loads, else built-in)", "auto")
         self.nt_backend.addItem("pyntcore (official WPILib library)", "pyntcore")
         self.nt_backend.addItem("Built-in (pure Python, works with Smart App Control)", "builtin")
         self.nt_backend.setCurrentIndex(max(0, self.nt_backend.findData(s.nt_backend)))
-        pair(3, 1, "NetworkTables client:", self.nt_backend)
-        grid.addWidget(QLabel(f"NT client in use now: {ctx.nt_backend_desc}  (changes apply after a restart)"), 4, 3)
-
         self.batt_topic = QLineEdit(s.battery_topic)
         self.batt_topic.setPlaceholderText("(empty = don't show)")
-        pair(5, 0, "Battery voltage NT topic:", self.batt_topic)
         self.key_path = QLineEdit(s.key_path)
-        pair(5, 1, "SSH key file:", _path_row(self.key_path, self, folder=False))
 
         self.del_after = QCheckBox("Delete robot files after a verified download")
         self.del_after.setChecked(s.delete_after_verify)
@@ -205,54 +191,41 @@ class SettingsTab(QWidget):
             "deploy/setup_journal.sh on the Jetson once. Read-only: nothing is deleted on the Jetson."
         )
         self.journal.setChecked(s.jetson_journal)
-        checks = QGridLayout()
-        for i, cb in enumerate(
-            (self.del_after, self.match_only, self.start_min, self.snap_on_connect, self.copy_ds, self.sys_server,
-             self.journal)
-        ):
-            checks.addWidget(cb, i // 2, i % 2)
-        grid.addLayout(checks, 6, 0, 1, 4)
 
         self.ds_dir = QLineEdit(s.ds_log_dir)
         self.ds_dir.setToolTip("Where the 2027 Driver Station writes its FIRST_DS_*.wpilog files")
-        pair(7, 0, "Driver Station log folder:", _path_row(self.ds_dir, self, folder=True))
         self.ds_days = QSpinBox()
         self.ds_days.setRange(1, 365)
         self.ds_days.setValue(s.ds_log_days)
         self.ds_days.setSuffix(" days")
-        pair(7, 1, "Copy DS logs from the last:", self.ds_days)
 
         self.pm_joy = QSpinBox()
         self.pm_joy.setRange(0, 6)
         self.pm_joy.setValue(s.prematch_joysticks)
-        self.pm_joy.setToolTip("Pre-match: how many controllers must be plugged into this laptop")
-        pair(8, 0, "Pre-match joysticks:", self.pm_joy)
+        self.pm_joy.setToolTip("How many controllers must be plugged into this laptop")
         self.pm_batt = QDoubleSpinBox()
         self.pm_batt.setRange(10.0, 14.0)
         self.pm_batt.setDecimals(1)
         self.pm_batt.setSingleStep(0.1)
         self.pm_batt.setValue(s.prematch_battery_v)
         self.pm_batt.setSuffix(" V")
-        self.pm_batt.setToolTip("Pre-match: the battery (robot disabled) must be at least this")
-        pair(8, 1, "Pre-match battery at least:", self.pm_batt)
+        self.pm_batt.setToolTip("The battery (robot disabled) must be at least this")
         self.pm_cams = QLineEdit(s.prematch_cameras)
         self.pm_cams.setPlaceholderText("(empty = whatever cameras HOTVision has)")
         self.pm_cams.setToolTip(
-            "Pre-match: up to 4 cameras that must be streaming, in spot order, e.g. FRONT, LEFT, BACK_LEFT, BACK_RIGHT.\n"
+            "Up to 4 cameras that must be streaming, in spot order, e.g. FRONT, LEFT, BACK_LEFT, BACK_RIGHT.\n"
             "Each gets a fixed spot that shows 'missing' until the camera shows up."
         )
-        pair(9, 0, "Pre-match cameras:", self.pm_cams)
         self.pm_teleop = QLineEdit(s.prematch_teleop)
         self.pm_teleop.setPlaceholderText("(empty = any teleop opmode)")
         self.pm_teleop.setToolTip(
-            "Pre-match: the teleop opmode that must be selected on the Driver Station, as robot code names it\n"
+            "The teleop opmode that must be selected on the Driver Station, as robot code names it\n"
             "(@Teleop(name = \"Teleop\")). Another one, or a test opmode, makes the OpMode tile red; an auto only yellow."
         )
-        pair(10, 0, "Pre-match teleop opmode:", self.pm_teleop)
         self.code_folders = QLineEdit(s.code_folders)
         self.code_folders.setPlaceholderText("the folder that holds the team's repos, e.g. C:\\HOT67")
         self.code_folders.setToolTip(
-            "Ask Chat: the folder that HOLDS the team's git repos (robot code, HOTVision, HOTWire), e.g. C:\\HOT67,\n"
+            "The folder that HOLDS the team's git repos (robot code, HOTVision, HOTWire), e.g. C:\\HOT67,\n"
             "not one repo: the robot repo is found by the commit in each log, so it can change without a setting.\n"
             "Several folders: ';' between them. Empty = the folder around the HOTWire checkout (not in HOTWire.exe)."
         )
@@ -261,41 +234,77 @@ class SettingsTab(QWidget):
         b_code = QPushButton("Browse…")
         b_code.clicked.connect(self._pick_code_folder)
         code_row.addWidget(b_code)
-        pair(9, 1, "Code folders (Ask Chat):", code_row)
 
-        d = QGroupBox("Devices")
-        dl = QVBoxLayout(d)
+        # --- sections
+        f = section("Saving logs")
+        f.addRow("Save logs to:", _path_row(self.save_folder, self, folder=True))
+        f.addRow(self.del_after)
+        f.addRow(self.match_only)
+        f.addRow(self.copy_ds)
+        f.addRow("Driver Station log folder:", _path_row(self.ds_dir, self, folder=True))
+        f.addRow("Copy DS logs from the last:", self.ds_days)
+        f.addRow(self.journal)
+        f.addRow(self.snap_on_connect)
+
+        f = section("Pit test")
+        f.addRow("Pit checks file:", _path_row(self.pit_config, self, folder=False, filt="YAML (*.yaml *.yml)"))
+
+        f = section("Pre-match")
+        f.addRow("Teleop opmode:", self.pm_teleop)
+        f.addRow("Battery at least:", self.pm_batt)
+        f.addRow("Joysticks:", self.pm_joy)
+        f.addRow("Cameras:", self.pm_cams)
+
+        f = section("Ask Chat")
+        f.addRow("Code folders:", code_row)
+
+        f = section("Robot connection", "The robot's computers. Double-click one to change it.")
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Name", "Type", "User", "Addresses", "Auto"])
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.doubleClicked.connect(self.edit_device)
-        dl.addWidget(self.table)
-        row = QHBoxLayout()
-        for text, fn in (
-            ("Add", self.add_device),
-            ("Edit", self.edit_device),
-            ("Remove", self.remove_device),
-            ("Test connection", self.test_device),
-            ("Set up key (password once)…", self.setup_key),
-            ("Forget host key", self.forget_host),
-            ("Show laptop public key", self.show_pubkey),
-        ):
-            b = QPushButton(text)
-            b.clicked.connect(fn)
-            row.addWidget(b)
-        row.addStretch(1)
-        dl.addLayout(row)
+        f.addRow(self.table)
+        rows = (
+            (("Add", self.add_device), ("Edit", self.edit_device), ("Remove", self.remove_device),
+             ("Test connection", self.test_device)),
+            (("Set up key (password once)…", self.setup_key), ("Forget host key", self.forget_host),
+             ("Show laptop public key", self.show_pubkey)),
+        )
+        for group in rows:
+            row = QHBoxLayout()
+            for text, fn in group:
+                b = QPushButton(text)
+                b.clicked.connect(fn)
+                row.addWidget(b)
+            row.addStretch(1)
+            f.addRow(row)
+        f.addRow("SSH key file:", _path_row(self.key_path, self, folder=False))
+        f.addRow("NetworkTables from:", self.nt_dev)
 
-        bottom = QHBoxLayout()
-        bottom.addStretch(1)
+        f = section("Advanced", "Rarely changed.")
+        f.addRow("Check for new logs every:", self.poll)
+        f.addRow("File 'in use' if modified within:", self.in_use)
+        f.addRow("Download speed limit:", self.speed)
+        f.addRow("Battery voltage NT topic:", self.batt_topic)
+        f.addRow("Camera sharpness minimum:", self.sharp)
+        f.addRow("NetworkTables client:", self.nt_backend)
+        f.addRow("", QLabel(f"In use now: {ctx.nt_backend_desc}  (changes apply after a restart)"))
+        f.addRow(self.sys_server)
+        f.addRow(self.start_min)
+
+        # Save at the top, always in view. Red bar while something is changed but not saved:
+        # changes only apply after Save.
+        top = QHBoxLayout()
+        title = QLabel("Settings are saved on this laptop. Changes apply when you click Save.")
+        title.setStyleSheet("color:palette(placeholder-text);")
+        top.addWidget(title, 1)
         b_save = QPushButton("Save settings")
         b_save.setStyleSheet("font-weight:600; padding:6px 16px;")
         b_save.clicked.connect(self.save)
-        bottom.addWidget(b_save)
+        top.addWidget(b_save)
 
-        # Red bar while something is changed but not saved: changes only apply after Save.
         self.unsaved = QFrame()
         self.unsaved.setStyleSheet("QFrame { background:#c62828; border-radius:4px; } QLabel { color:white; }")
         ub = QHBoxLayout(self.unsaved)
@@ -309,18 +318,29 @@ class SettingsTab(QWidget):
         ub.addWidget(b_undo)
         self.unsaved.hide()
 
+        left = QVBoxLayout()
+        for t in ("Saving logs", "Pit test", "Pre-match", "Ask Chat"):
+            left.addWidget(self._boxes[t])
+        left.addStretch(1)
+        right = QVBoxLayout()
+        right.addWidget(self._boxes["Robot connection"])
+        right.addWidget(self._boxes["Advanced"])
+        right.addStretch(1)
+        cols = QHBoxLayout()
+        cols.addLayout(left, 1)
+        cols.addLayout(right, 1)
+
         lay = QVBoxLayout(self)
-        lay.addWidget(g)
-        lay.addWidget(d, 1)
+        lay.addLayout(top)
         lay.addWidget(self.unsaved)
-        lay.addLayout(bottom)
+        lay.addLayout(cols, 1)
         self.devices = [Device.from_dict(_asdict(x)) for x in s.devices]
         self._fill_devices()
 
         self._dirty = False
         self._saved_state = self._form_state()
         for w in (self.save_folder, self.pit_config, self.batt_topic, self.key_path, self.ds_dir, self.pm_cams,
-                  self.code_folders):
+                  self.pm_teleop, self.code_folders):
             w.textChanged.connect(self._check_dirty)
         for w in (self.poll, self.speed, self.in_use, self.sharp, self.ds_days, self.pm_joy, self.pm_batt):
             w.valueChanged.connect(self._check_dirty)
@@ -356,6 +376,7 @@ class SettingsTab(QWidget):
             self.pm_joy.value(),
             round(self.pm_batt.value(), 1),
             self.pm_cams.text().strip(),
+            self.pm_teleop.text().strip(),
             self.code_folders.text().strip(),
             repr([_asdict(x) for x in self.devices]),
         )
@@ -441,7 +462,7 @@ class SettingsTab(QWidget):
         # tall enough to show every device (at least 2 rows) without scrolling
         rows = max(2, len(self.devices))
         h = self.table.horizontalHeader().sizeHint().height() + rows * self.table.verticalHeader().defaultSectionSize()
-        self.table.setMinimumHeight(h + 2 * self.table.frameWidth() + 4)
+        self.table.setFixedHeight(h + 2 * self.table.frameWidth() + 4)
         cur = self.nt_dev.currentText() or self.ctx.settings.nt_device
         self.nt_dev.clear()
         self.nt_dev.addItems([d.name for d in self.devices])

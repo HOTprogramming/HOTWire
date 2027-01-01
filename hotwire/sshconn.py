@@ -7,6 +7,8 @@ connection is refused until the user clicks "Forget host key".
 
 from __future__ import annotations
 
+import re
+
 import shlex
 import socket
 from pathlib import Path
@@ -205,6 +207,25 @@ def connect(
                 j.close()
             errors.append(f"{h.host}{' via ' + h.via if h.via else ''}: {type(e).__name__}: {e}")
     raise SSHError(f"Could not reach {device.name}. " + " | ".join(errors or ["no hosts configured"]))
+
+
+_UNREACHABLE = re.compile(r"(?:SSHError: )?Could not reach (?P<name>[^.]+)\. (?P<detail>.*)$", re.S)
+
+
+def plain_error(msg: str) -> str:
+    """Raw SSH errors ("SSHError: Could not reach Jetson. 10.0.67.7: NoValidConnectionsError: [Errno None]
+    Unable to connect to port 22 ...") in plain words for students; other text is left as it is."""
+    m = _UNREACHABLE.search(msg)
+    if not m:
+        return msg
+    name, detail = m.group("name"), m.group("detail")
+    if "Authentication" in detail:
+        plain = f"{name} didn't accept this laptop's SSH key (Settings → Robot connection → Set up key)"
+    elif "no hosts configured" in detail:
+        plain = f"{name} has no address (Settings → Robot connection)"
+    else:
+        plain = f"can't reach {name} over SSH: is it on, and is this laptop on the robot network?"
+    return msg[: m.start()] + plain
 
 
 def tcp_reachable(host: str, port: int = 22, timeout: float = 1.0) -> bool:

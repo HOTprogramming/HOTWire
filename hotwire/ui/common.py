@@ -98,3 +98,14 @@ class Job(QObject):
             if not str(e):
                 msg += "\n" + traceback.format_exc(limit=3)
             self.failed.emit(msg)
+
+
+def more_button(text: str = "More"):
+    """A button that opens a menu of the less-used actions of a tab: (button, menu)."""
+    from PySide6.QtWidgets import QMenu, QPushButton
+
+    b = QPushButton(text)
+    menu = QMenu(b)
+    menu.setToolTipsVisible(True)
+    b.setMenu(menu)
+    return b, menu

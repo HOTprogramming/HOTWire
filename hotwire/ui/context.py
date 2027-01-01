@@ -6,6 +6,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QObject, Signal
 
+from hotwire import sshconn
 from hotwire.logsync import Index
 from hotwire.nt4 import make_client
 from hotwire.pitcheck import ctre_alerts
@@ -140,4 +141,5 @@ class AppContext(QObject):
                 f.write(datetime.now().strftime("%Y-%m-%d ") + line + "\n")
         except OSError:
             pass
-        self.log_line.emit(line)
+        # on screen in plain words; the file above keeps the raw error
+        self.log_line.emit(f"{datetime.now().strftime('%H:%M:%S')}  {sshconn.plain_error(msg)}")
